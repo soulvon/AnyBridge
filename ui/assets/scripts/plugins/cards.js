@@ -372,7 +372,7 @@ function renderPluginCard(plugin) {
   return row;
 }
 
-function makePluginBtn(label, cls, onClick, disabled = false) {
+export function makePluginBtn(label, cls, onClick, disabled = false) {
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = cls;

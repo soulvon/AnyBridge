@@ -175,18 +175,6 @@ function claudeCodeEnvModel(settings) {
   return claudeCodeModelCandidatesFromEnv(env)[0] || '';
 }
 
-function claudeCodeApplyModelCandidates(settings) {
-  const env = settings && typeof settings === 'object' ? settings.env || {} : {};
-  const candidates = claudeCodeModelCandidatesFromEnv(env);
-  if (!candidates.length) return;
-  const picked = candidates[0];
-  codexConfigSetInputValue('claude-code-config-model', picked);
-  const existing = document.getElementById('claude-code-config-models')?.value || '';
-  const models = codexConfigNormalizeModels([...candidates, ...codexConfigParseModels(existing, picked)], picked);
-  codexConfigSetInputValue('claude-code-config-models', models.join('\n'));
-  renderClaudeCodeConfigModelList(models);
-}
-
 function claudeCodeApiKeyFromEnv(env = {}) {
   return env.ANTHROPIC_AUTH_TOKEN || env.ANTHROPIC_API_KEY || env.OPENROUTER_API_KEY || env.GOOGLE_API_KEY || '';
 }
@@ -293,7 +281,6 @@ async function fetchClaudeCodeConfigModelsWithFormat(baseUrl, apiKey, apiFormat)
   g.claudeCodeNormalizeSettingsConfig = claudeCodeNormalizeSettingsConfig;
   g.claudeCodeEnsureRawConfigFromFields = claudeCodeEnsureRawConfigFromFields;
   g.claudeCodeEnvModel = claudeCodeEnvModel;
-  g.claudeCodeApplyModelCandidates = claudeCodeApplyModelCandidates;
   g.claudeCodeApiKeyFromEnv = claudeCodeApiKeyFromEnv;
   g.claudeCodeApiKeyFromSettings = claudeCodeApiKeyFromSettings;
   g.claudeCodeBaseUrlFromEnv = claudeCodeBaseUrlFromEnv;

@@ -107,6 +107,41 @@
     }
   }
 
+  function actionText(key, fallback) {
+    if (window.ByokI18n && typeof window.ByokI18n.t === 'function') {
+      const val = window.ByokI18n.t(key);
+      if (val && val !== key) return val;
+    }
+    return fallback;
+  }
+
+  function reportHandlerError(name, err) {
+    console.error('[actions] handler error:', name, err);
+    const detail = err && err.message ? err.message : String(err || actionText('actions.unknownError', 'unknown error'));
+    if (typeof window.addLog === 'function') {
+      window.addLog('err', '[actions] ' + name + ' failed: ' + detail);
+    }
+    const msg = actionText('actions.handlerFailedPrefix', 'Action failed: ') + name + ' (' + detail + ')';
+    if (typeof window.showBottomToast === 'function') {
+      window.showBottomToast(msg, 'error', { duration: 6000 });
+    } else if (typeof window.showCustomAlert === 'function') {
+      window.showCustomAlert(msg, actionText('actions.handlerFailedTitle', 'Action Failed'), 'error');
+    }
+  }
+
+  function invokeActionFn(fn, el, args, name) {
+    let result;
+    try {
+      result = fn.apply(el, args);
+    } catch (err) {
+      reportHandlerError(name, err);
+      return;
+    }
+    if (result && typeof result.then === 'function') {
+      result.catch((err) => reportHandlerError(name, err));
+    }
+  }
+
   function invokeStep(step, el, event) {
     const fnName = step.fn || step.action;
     const fn = resolveHandler(fnName);
@@ -120,11 +155,7 @@
     if (step.passValue) args.push(el.value);
     if (step.passChecked) args.push(el.checked);
     if (step.passEvent) args.push(event);
-    try {
-      fn.apply(el, args);
-    } catch (err) {
-      console.error('[actions] handler error:', fnName, err);
-    }
+    invokeActionFn(fn, el, args, fnName);
   }
 
   /**
@@ -205,13 +236,10 @@
     const fn = resolveHandler(call.name);
     if (!fn) {
       console.error('[actions] missing handler for data-action-call:', call.name);
+      reportMissingHandler(call.name);
       return;
     }
-    try {
-      fn.apply(el, call.args);
-    } catch (err) {
-      console.error('[actions] data-action-call error:', call.name, err);
-    }
+    invokeActionFn(fn, el, call.args, call.name);
   }
 
   function applyDataSet(el) {
@@ -308,11 +336,7 @@
     if (el.hasAttribute('data-pass-checked')) args.push(el.checked);
     if (el.hasAttribute('data-pass-event')) args.push(event);
 
-    try {
-      fn.apply(el, args);
-    } catch (err) {
-      console.error('[actions] handler error:', action, err);
-    }
+    invokeActionFn(fn, el, args, action);
   }
 
   function findActionEl(start, attrList) {

@@ -4018,6 +4018,9 @@
       'ag.policyTitleIde': 'Antigravity IDE Access Policy',
       'ag.emptySubHub': 'Add first model to let Antigravity use your specified AI providers and capabilities.',
       'ag.emptySubIde': 'Add first model to let Antigravity IDE use your specified AI providers and capabilities.',
+      'actions.handlerFailedPrefix': 'Action failed: ',
+      'actions.handlerFailedTitle': 'Action Failed',
+      'actions.unknownError': 'Unknown error',
     }
   };
 })();

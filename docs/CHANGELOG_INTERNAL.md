@@ -9,6 +9,16 @@
 > - `CHANGELOG.md`：一屏能读完、用户能看懂、只讲"你会得到什么"。一个版本 2-4 条。
 > - 本文件：可以写 `hudsucker=debug`、`passthroughParams`、栈追踪、判据与测试名。
 
+## v1.1.20（前端 ES 模块跨文件引用修复、事件总线防静默与 AST 作用域门控）
+
+- **根因定位与全库清查**：
+  1. 重构拆分 `52-proxy-routes.js` 为子模块后，`ui/assets/scripts/proxy-routes/store-and-lookup.js` 中的 `ensureProxyRoutesLoaded` 未挂入 `mirrorFns`（`globalThis`）；点击网关路由页「+ 添加模型」或「编辑模型」调用 `openProxyRouteEditor` 时立即抛 `ReferenceError: ensureProxyRoutesLoaded is not defined`，而 `05-actions.js` 仅包了同步 `try/catch` 未接 `async` Promise rejection，导致点击静默无反应。
+  2. 基于 `acorn` 对全库 118 个前端 ES 模块做 AST 作用域审计，同步清查并修复另 7 处同类跨模块引用问题：`claude-desktop/editor-actions.js` 补导入 `getRouteLabel`、`claude-desktop/editor-models.js` 补导入 `pickBestModelForRole` 并挂出 `renderClaudeDesktopSourceList`、`model-map/failover-modal.js` 补导入 `THINKING_EFFORT_OPTIONS`、`plugins/cards.js` 导出 `makePluginBtn` 供 `plugins/manager-panels.js` 导入、`platforms/claude_code_settings.js` 移除引用已删函数 `renderClaudeCodeConfigModelList` 的死函数 `claudeCodeApplyModelCandidates`、`plugins/shared.js` 将不存在的 `showNotification` 兜底修正为 `showBottomToast`。
+- **事件总线防静默与四层防回归门控**：
+  1. `ui/assets/scripts/05-actions.js` 将三处处理器调用收敛到统一 `invokeActionFn`，捕获同步异常与 `async` Promise rejection，同步写 `console.error`、运行日志并弹双语错误 toast（同步补齐 `zh-CN.js` / `en-US.js`）。
+  2. 新增 `scripts/lib/ui-module-scope-guard.mjs` 并接入 `scripts/check-ui.mjs` 与 `scripts/lib/key-features/ui-guards-and-presets.mjs`，在 `check:fast` / `pre-commit` / `verify` / CI 强制阻断跨模块未导出自由引用、ESM 导入导出断裂、孤儿模块与无效事件处理器。
+  3. 新增红-绿回归单测 `scripts/ui-module-scope-guard.test.mjs`（独立严格 IIFE 模拟 ES 模块作用域隔离），升级 `scripts/ui-interactive-e2e.mjs` 真实走 UI 点击「+ 添加模型」/「编辑模型」→ 真 Sidecar 流式穿透闭环，并在 `docs/pitfalls.json` 沉淀第 100 条坑点 `ui-esm-cross-module-scope-and-async-action-swallow`。
+
 ## v1.1.19（增强插件 Windows 目录占用容错与非监听区暂存修复）
 
 - **暂存区隔离与目录替换兜底（`src-tauri/src/commands/enhance.rs`、`src-tauri/src/commands/enhance/native_plugins.rs`）**：

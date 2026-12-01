@@ -20,7 +20,7 @@ export function pluginInvoke(cmd, args) {
 
 export function pluginNotify(message, type = 'info') {
   if (typeof extensionNotify === 'function') extensionNotify(message, type);
-  else if (typeof showNotification === 'function') showNotification(message, type);
+  else if (typeof showBottomToast === 'function') showBottomToast(message, type);
 }
 
 export function pluginLog(level, message) {

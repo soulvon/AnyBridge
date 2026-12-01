@@ -1,6 +1,7 @@
 // plugins/manager-panels.js — 插件管理弹窗面板（概览/数据表/日志/schema配置）与系统初始化
 import { pluginRuntime, pluginTokenCache, PLUGIN_STATE_META, pluginInvoke, pluginNotify, pluginLog, getPlugin, getPluginConfig, getPluginToken, pluginStateMeta, getPluginActionConfig } from './shared.js';
 import { handleDeployProgress } from './deploy-dialog.js';
+import { makePluginBtn } from './cards.js';
 
 async function openPluginManager(pluginId) {
   const plugin = getPlugin(pluginId);

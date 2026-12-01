@@ -1,6 +1,7 @@
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
+import { auditUiModuleScopes, formatUiScopeAuditFailure } from './lib/ui-module-scope-guard.mjs';
 
 const i18nFiles = [
   'ui/assets/i18n/zh-CN.js',
@@ -301,6 +302,15 @@ for (const comp of requiredHtmlComponents) {
   if (!includedTargets.has(comp)) fail(`orphan HTML component not @included anywhere: ${full}`);
 }
 
+// AST 级跨模块作用域、ESM 导入导出、孤儿模块与全量事件处理器完整性硬门控
+const scopeAudit = auditUiModuleScopes(process.cwd());
+if (!scopeAudit.ok) {
+  fail(
+    `UI ES module scope/handler audit failed (${scopeAudit.stats.totalIssues} issues):\n` +
+      formatUiScopeAuditFailure(scopeAudit),
+  );
+}
+
 console.log(
-  `UI check passed (${allScriptFiles.size} scripts + ${i18nFiles.length} i18n, ${styleFiles.length} styles, ${requiredPageIds.length} pages).`,
+  `UI check passed (${allScriptFiles.size} scripts + ${i18nFiles.length} i18n, ${styleFiles.length} styles, ${requiredPageIds.length} pages, ${scopeAudit.stats.exportedGlobalCount} globals verified).`,
 );

@@ -1,5 +1,6 @@
 // model-map/failover-modal.js — 多目标故障转移管线链路编辑器与保存
 import { escapeHtml, escAttr } from '../ui/dom.js';
+import { THINKING_EFFORT_OPTIONS } from './slot-editor-catalog.js';
 
 // ─── 故障转移配置模态框 ───
 globalThis.failoverEditUid = '';

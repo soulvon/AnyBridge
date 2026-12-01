@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execSync } from 'node:child_process';
+import { auditUiModuleScopes, formatUiScopeAuditFailure } from '../ui-module-scope-guard.mjs';
 
 export function runActionReachability({ root, ok }) {
   const ACTION_RE = /data-action="([A-Za-z0-9_]+)"/g;
@@ -112,6 +113,16 @@ export function runActionReachability({ root, ok }) {
   ok('未实现白名单无过期条目',
     stale.length === 0,
     stale.length ? `${stale.slice(0, 6).join(', ')} → 已实现，请从 KNOWN_MISSING 移除` : '');
+
+  const scopeReport = auditUiModuleScopes(root);
+  ok(`UI ES 模块跨模块引用与全量事件处理器完整（${scopeReport.stats.scriptCount} 模块 / ${scopeReport.stats.exportedGlobalCount} 全局符号，0 断裂）`,
+    scopeReport.ok,
+    scopeReport.ok ? '' : formatUiScopeAuditFailure(scopeReport).split('\n').slice(0, 6).join(' | '));
+
+  const actionsSrc = fs.readFileSync(path.join(root, 'ui/assets/scripts/05-actions.js'), 'utf8');
+  ok('05-actions.js 统一捕获 async handler Promise rejection 并可见反馈',
+    /function invokeActionFn\(/.test(actionsSrc) && /\.then\s*===\s*'function'/.test(actionsSrc) && /\.catch\(/.test(actionsSrc),
+    'ui/assets/scripts/05-actions.js 缺少统一的异步处理器 rejection 捕获');
 }
 
 export function runDynamicLoadingChecks({ root, ok }) {

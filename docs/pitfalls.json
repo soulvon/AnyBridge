@@ -1354,6 +1354,24 @@
       },
       "regression_test": "src-tauri/src/commands/enhance/tests.rs::replace_dir_atomically_and_dir_sync_handle_fresh_reinstall_readonly_and_stale_prune",
       "severity": "high"
+    },
+    {
+      "id": "ui-esm-cross-module-scope-and-async-action-swallow",
+      "title": "UI ES 模块拆分漏挂 globalThis/漏 import 致按钮点不了，且 05-actions.js 吞掉 async handler 异常",
+      "symptom": "重构拆分 52-proxy-routes.js 为子模块后，store-and-lookup.js 里的 ensureProxyRoutesLoaded 未挂 globalThis；点击网关路由页「+ 添加模型」或「编辑模型」时 openProxyRouteEditor 立即抛 ReferenceError，而 05-actions.js 仅做同步 try/catch 未接 Promise.catch，导致按钮点击彻底静默无反应。同期 AST 扫描全库还检出另 5 处同类跨模块引用断裂（getRouteLabel/pickBestModelForRole/THINKING_EFFORT_OPTIONS/renderClaudeDesktopSourceList/makePluginBtn）与 1 处死函数幽灵调用",
+      "lesson": "① 旧的 data-action 可达性检查只检第一层入口函数，不检函数体内部跨模块调用；必须由 AST 级作用域守卫（scripts/lib/ui-module-scope-guard.mjs）接入 check-ui.mjs 与 check-key-features.mjs，在 check:fast/pre-commit/verify 全链路阻断任何未导出跨模块自由引用、ESM 导入缺失、孤儿模块与无效事件处理器；② 05-actions.js 所有事件执行统一走 invokeActionFn，对同步异常与 async Promise rejection 同步上报 console.error + 日志 + 可见错误 toast，禁止静默吞错",
+      "check": {
+        "type": "source_contains",
+        "file": "scripts/check-ui.mjs",
+        "must_contain": "auditUiModuleScopes"
+      },
+      "check_not": {
+        "type": "source_not_regex",
+        "file": "ui/assets/scripts/05-actions.js",
+        "must_not_match": "try\\s*\\{\\s*fn\\.apply"
+      },
+      "regression_test": "scripts/ui-module-scope-guard.test.mjs::proxy-routes 添加模型按钮点击链路：独立模块作用域下点击「+ 添加模型」正常打开编辑器并渲染供应商模型",
+      "severity": "high"
     }
   ]
 }

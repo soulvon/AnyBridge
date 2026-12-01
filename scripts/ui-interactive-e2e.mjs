@@ -229,6 +229,11 @@ async function testUnlockAndTogglePersistence(cdp, savedProv, configDir) {
   const diskAfterUnlock = readCfgJson(configDir, 'providers.json');
   const provAfterUnlock = diskAfterUnlock.providers.find((p) => p.id === savedProv.id);
   assert(provAfterUnlock?.unlocks?.codex?.enabled === true, `解锁弹窗未写入 unlocks.codex.enabled=true: ${JSON.stringify(provAfterUnlock?.unlocks)}`);
+  // 对称关闭 codex 解锁并校验落盘，避免后续直连 OpenAI /v1/chat/completions 路由被自动附加 codex 解锁
+  await cdp.evaluate(`document.querySelector('#provider-unlock-body input[data-action="setProviderUnlockFromModal"][data-args*="codex"]')?.click()`);
+  await sleep(260);
+  const provAfterRelock = readCfgJson(configDir, 'providers.json').providers.find((p) => p.id === savedProv.id);
+  assert(provAfterRelock?.unlocks?.codex?.enabled !== true, `解锁弹窗未写入关闭态: ${JSON.stringify(provAfterRelock?.unlocks)}`);
   await cdp.evaluate(`document.querySelector('#provider-unlock-modal .modal-btn-confirm')?.click()`);
   await sleep(180);
   await cdp.screenshot(path.join(SCREENSHOT_DIR, 'poteto-providers-after-crud.png'));
@@ -243,31 +248,72 @@ async function testUnlockAndTogglePersistence(cdp, savedProv, configDir) {
   assert(reenabledProv?.enabled === true, '重新启用供应商开关未落盘 enabled=true');
 }
 
-async function testUiToSidecarLiveRouting(cdp, savedProv, sidecarApiPort, mockUpstream) {
+async function testUiToSidecarLiveRouting(cdp, savedProv, sidecarApiPort, mockUpstream, configDir) {
   const beforeStatsRes = await httpReq({ port: sidecarApiPort, reqPath: '/__byok/stats' });
   assert(beforeStatsRes.status === 200, `sidecar /__byok/stats failed: ${beforeStatsRes.status}`);
   const beforeReqs = Number(JSON.parse(beforeStatsRes.text).requests || 0);
 
+  // 真实走网关路由 UI 点击闭环：点「+ 添加模型」-> 选供应商与模型 -> 点「添加到列表」-> 点「编辑模型」改名 -> 保存落盘
   await cdp.evaluate(`(async () => {
-    const store = await invoke('load_proxy_routes');
-    const next = {
-      ...(store || { version: 2, routes: [] }),
-      routes: [
-        ...((store && Array.isArray(store.routes)) ? store.routes.filter((r) => r.id !== 'poteto-live-route') : []),
-        {
-          uid: 'rt-poteto-live',
-          id: 'poteto-live-route',
-          displayName: 'Poteto Live Route',
-          enabled: true,
-          mode: 'auto',
-          exposedFormats: ['openai'],
-          capabilities: { stream: true, tools: true, vision: true, reasoning: false },
-          targets: [{ providerId: ${JSON.stringify(savedProv.id)}, model: 'poteto-gpt-4.1', weight: 100, enabled: true }],
-        },
-      ],
-    };
-    await invoke('save_proxy_routes', { store: next });
+    await navigateTo('proxy');
+    if (typeof activateProxyPanel === 'function') activateProxyPanel('routes');
   })()`);
+  await sleep(240);
+
+  await cdp.evaluate(`document.querySelector('#page-proxy .proxy-route-add-btn')?.click()`);
+  await cdp.waitFor('document.getElementById("proxy-route-editor-modal")?.classList.contains("active")', {
+    timeout: 6000,
+    label: 'open proxy route add modal via + 添加模型 button',
+  });
+  await cdp.waitFor(
+    `Boolean(document.querySelector('#proxyRouteProviderList button[data-arg=${JSON.stringify(savedProv.id)}]'))`,
+    { timeout: 6000, label: 'render saved provider in proxy route modal' },
+  );
+  await cdp.evaluate(`document.querySelector('#proxyRouteProviderList button[data-arg=${JSON.stringify(savedProv.id)}]')?.click()`);
+  await cdp.waitFor(
+    'Boolean(document.querySelector(\'#proxyRouteModelList button[data-args*="poteto-gpt-4.1"]\'))',
+    { timeout: 6000, label: 'render provider models in proxy route modal' },
+  );
+  await cdp.evaluate(`document.querySelector('#proxyRouteModelList button[data-args*="poteto-gpt-4.1"]')?.click()`);
+  await cdp.waitFor('document.getElementById("proxyRouteEditorConfirmBtn")?.disabled === false', {
+    timeout: 4000,
+    label: 'enable confirm button after picking model',
+  });
+  await cdp.screenshot(path.join(SCREENSHOT_DIR, 'poteto-proxy-route-add-modal.png'));
+  await cdp.evaluate(`document.getElementById('proxyRouteEditorConfirmBtn')?.click()`);
+  await cdp.waitFor('!document.getElementById("proxy-route-editor-modal")?.classList.contains("active")', {
+    timeout: 6000,
+    label: 'close add modal after saving route',
+  });
+  await sleep(240);
+
+  const routesAfterAdd = readCfgJson(configDir, 'proxy-routes.json').routes || [];
+  const addedRoute = routesAfterAdd.find((r) => (r.targets || []).some((t) => t.providerId === savedProv.id && t.model === 'poteto-gpt-4.1'));
+  assert(addedRoute, `点击「+ 添加模型」保存后 proxy-routes.json 未落盘新路由: ${JSON.stringify(routesAfterAdd)}`);
+
+  // 同链路验证表格行内「编辑模型」按钮也能正常打开并改名保存
+  await cdp.evaluate(`document.querySelector('#proxyRoutesTableBody tr[data-proxy-route-id=${JSON.stringify(addedRoute.id)}] button[data-action="openProxyRouteEditor"]')?.click()`);
+  await cdp.waitFor(
+    'document.getElementById("proxy-route-editor-modal")?.classList.contains("active") && document.getElementById("proxy-route-editor-modal")?.classList.contains("is-editing")',
+    { timeout: 6000, label: 'open proxy route edit modal' },
+  );
+  await cdp.evaluate(`(() => {
+    const idInput = document.getElementById('proxyRouteIdInput');
+    idInput.value = 'poteto-live-route';
+    idInput.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  await cdp.evaluate(`document.getElementById('proxyRouteEditorConfirmBtn')?.click()`);
+  await cdp.waitFor('!document.getElementById("proxy-route-editor-modal")?.classList.contains("active")', {
+    timeout: 6000,
+    label: 'close edit modal after renaming route',
+  });
+  await sleep(240);
+
+  const routesAfterEdit = readCfgJson(configDir, 'proxy-routes.json').routes || [];
+  assert(
+    routesAfterEdit.some((r) => r.id === 'poteto-live-route'),
+    `编辑模型改名后 proxy-routes.json 未包含 poteto-live-route: ${JSON.stringify(routesAfterEdit.map((r) => r.id))}`,
+  );
   // 等待跨过 config-cache 2000ms TTL 使 sidecar 热重载新写入的 providers.json 与 proxy-routes.json
   await sleep(2200);
 
@@ -389,8 +435,8 @@ async function main() {
       testProviderCrudReloadAndSpinner(cdp, mockUpstream.port, sandbox.configDir));
     await run('2. 解锁限制弹窗与启停开关真实落盘', () =>
       testUnlockAndTogglePersistence(cdp, savedProv, sandbox.configDir));
-    await run('3. UI 新建供应商 -> 真 Sidecar 本地网关流式穿透闭环', () =>
-      testUiToSidecarLiveRouting(cdp, savedProv, sandbox.apiPort, mockUpstream));
+    await run('3. UI 网关「+ 添加模型」/编辑保存 -> 真 Sidecar 本地网关流式穿透闭环', () =>
+      testUiToSidecarLiveRouting(cdp, savedProv, sandbox.apiPort, mockUpstream, sandbox.configDir));
     await run('4. 模型映射行内改名落盘 + 复选高亮联动', () =>
       testModelMapInlineEditAndSelection(cdp, sandbox.configDir));
     await run('5. 平台切换接管/还原对称闭环 + 扩展中心弹窗交互', () =>

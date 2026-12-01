@@ -392,4 +392,5 @@ function renderProxyRoutesLoadError() {
   g.getEnabledProxyRouteModels = getEnabledProxyRouteModels;
   g.getProxyRouteDefaultModel = getProxyRouteDefaultModel;
   g.loadProxyRoutes = loadProxyRoutes;
+  g.ensureProxyRoutesLoaded = ensureProxyRoutesLoaded;
 })(globalThis);

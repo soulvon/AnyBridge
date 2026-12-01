@@ -1,5 +1,5 @@
 // claude-desktop/editor-actions.js — 配置保存、切换应用、删除与还原操作
-import { getClaudeDesktopConfigs, ensureDefaultClaudeDesktopConfig } from './console.js';
+import { getClaudeDesktopConfigs, ensureDefaultClaudeDesktopConfig, getRouteLabel } from './console.js';
 import { pickBestModelForRole, getClaudeDesktop1m, setClaudeDesktop1m, stripClaudeDesktop1mMarker } from './role-selects.js';
 import { getClaudeDesktopCombinedSources, renderClaudeDesktopSourceList } from './editor-models.js';
 

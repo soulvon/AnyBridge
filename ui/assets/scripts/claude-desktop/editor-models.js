@@ -1,6 +1,6 @@
 // claude-desktop/editor-models.js — 编辑器来源供应商列表与模型拉取同步
 import { escapeHtml, getClaudeDesktopConfigs } from './console.js';
-import { getProviderModelList, stripClaudeDesktop1mMarker } from './role-selects.js';
+import { getProviderModelList, pickBestModelForRole, stripClaudeDesktop1mMarker } from './role-selects.js';
 
 function syncClaudeDesktopRawConfigFromFields() {
   const textarea = document.getElementById('claude-desktop-config-raw-json');
@@ -376,6 +376,7 @@ function onClaudeDesktopSourceSelect(providerId) {
 
 globalThis.onClaudeDesktopSourceSearch = onClaudeDesktopSourceSearch;
 globalThis.onClaudeDesktopSourceSelect = onClaudeDesktopSourceSelect;
+globalThis.renderClaudeDesktopSourceList = renderClaudeDesktopSourceList;
 globalThis.syncClaudeDesktopRawConfigFromFields = syncClaudeDesktopRawConfigFromFields;
 globalThis.fetchClaudeDesktopConfigModels = fetchClaudeDesktopConfigModels;
 globalThis.setClaudeDesktopModelStatus = setClaudeDesktopModelStatus;

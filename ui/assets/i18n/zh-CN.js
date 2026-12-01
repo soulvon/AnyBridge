@@ -251,7 +251,10 @@
       'agEnhance.detailZoomHint': '点击放大预览',
       'agEnhance.logReady': '准备就绪',
       'agEnhance.conflictCompactOverlapSuffix': ' 功能重叠，可并存',
-      'agEnhance.conflictCompactMultiHint': '存在多项功能重叠，点击查看详情或安装时可查看完整共存建议'
+      'agEnhance.conflictCompactMultiHint': '存在多项功能重叠，点击查看详情或安装时可查看完整共存建议',
+      'actions.handlerFailedPrefix': '操作执行失败: ',
+      'actions.handlerFailedTitle': '操作失败',
+      'actions.unknownError': '未知错误'
     }
   };
 })();
