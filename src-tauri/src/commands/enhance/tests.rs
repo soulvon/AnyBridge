@@ -1,20 +1,16 @@
-use super::*;
 use super::cdp_themes::{
     build_cdp_theme_install_args, build_cdp_theme_status_with_roots, conflict_peer_ids,
-    find_cdp_theme_spec, node_meets_min, parse_node_version_output, CHUANBAN_THEME_ID,
-    CODEX_THEME_ID,
+    find_cdp_theme_spec, node_meets_min, parse_node_version_output,
+    should_keep_theme_archive_entry, validate_theme_installer_tree, CHUANBAN_THEME_ID,
+    CODEX_THEME_ID, MINIMAL_THEME_ID,
 };
 use super::conflicts::{all_conflict_pairs_for_test, apply_conflict_matrix, ConflictLevel};
-use super::github_detail::{
-    build_raw_base_url, detect_image_mime, extract_markdown_article, extract_page_meta,
-    html_has_significant_chinese, is_allowed_enhance_image_url, is_allowed_enhance_repo,
-    LOC_UPSTREAM_REPO,
-};
 use super::native_plugins::{
     build_native_plugin_status_with_root, find_native_plugin_spec, plugin_config_file_under,
     plugin_dir_under, set_plugin_registration_in_config, should_keep_native_plugin_entry,
     USAGE_MONITOR_ID,
 };
+use super::*;
 use crate::commands::antigravity_localization::asar_padding_len;
 
 fn build_test_asar(entries: &[(&str, &str)]) -> Vec<u8> {
@@ -78,24 +74,33 @@ fn write_service_marker(
     deploy_dir: &Path,
     home_dir: &Path,
 ) {
+    let cdp_themes::ThemeInstallerKind::InstallMjs {
+        win_vbs_name,
+        mac_plists,
+        linux_service,
+        ..
+    } = spec.installer
+    else {
+        return;
+    };
     #[cfg(target_os = "windows")]
     {
-        let _ = home_dir;
-        fs::write(deploy_dir.join(spec.win_vbs_name), "vbs").unwrap();
+        let _ = (home_dir, mac_plists, linux_service);
+        fs::write(deploy_dir.join(win_vbs_name), "vbs").unwrap();
     }
     #[cfg(target_os = "macos")]
     {
-        let _ = deploy_dir;
+        let _ = (deploy_dir, win_vbs_name, linux_service);
         let agents = home_dir.join("Library").join("LaunchAgents");
         fs::create_dir_all(&agents).unwrap();
-        fs::write(agents.join(spec.mac_plists[0]), "plist").unwrap();
+        fs::write(agents.join(mac_plists[0]), "plist").unwrap();
     }
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
-        let _ = deploy_dir;
+        let _ = (deploy_dir, win_vbs_name, mac_plists);
         let unit = home_dir.join(".config").join("systemd").join("user");
         fs::create_dir_all(&unit).unwrap();
-        fs::write(unit.join(spec.linux_service), "service").unwrap();
+        fs::write(unit.join(linux_service), "service").unwrap();
     }
 }
 
@@ -260,7 +265,10 @@ fn cdp_theme_status_requires_complete_effective_chain() {
     );
     assert!(st_ok.installed);
     assert_eq!(st_ok.version.as_deref(), Some("1.3.1"));
-    assert_eq!(st_ok.conflicts_with, vec![CHUANBAN_THEME_ID.to_string()]);
+    assert_eq!(
+        st_ok.conflicts_with,
+        vec![CHUANBAN_THEME_ID.to_string(), MINIMAL_THEME_ID.to_string()]
+    );
 
     // 4. chuanban：仓库无 package.json，版本必须从 core/manifest.json 读取
     let chuanban = find_cdp_theme_spec(CHUANBAN_THEME_ID).unwrap();
@@ -288,7 +296,53 @@ fn cdp_theme_status_requires_complete_effective_chain() {
     );
     assert!(st_cb.installed);
     assert_eq!(st_cb.version.as_deref(), Some("6.0.1"));
-    assert_eq!(st_cb.conflicts_with, vec![CODEX_THEME_ID.to_string()]);
+    assert_eq!(
+        st_cb.conflicts_with,
+        vec![CODEX_THEME_ID.to_string(), MINIMAL_THEME_ID.to_string()]
+    );
+
+    // 5. antigravity-minimal-theme：仅残留 plugins/obsidian-prism 但 config.json 未注册 -> 不得判为已安装
+    let minimal = find_cdp_theme_spec(MINIMAL_THEME_ID).unwrap();
+    let cfg_dir = home.join(".gemini").join("config");
+    let min_deploy = cfg_dir.join("plugins").join("obsidian-prism");
+    fs::create_dir_all(min_deploy.join("sidecars").join("daemon")).unwrap();
+    fs::write(min_deploy.join("plugin.json"), r#"{"version":"1.0.9-beta.1"}"#).unwrap();
+    fs::write(min_deploy.join("package.json"), r#"{"version":"1.0.9-beta.1"}"#).unwrap();
+    fs::write(min_deploy.join("sidecars").join("daemon").join("sidecar.json"), "{}").unwrap();
+    fs::create_dir_all(&cfg_dir).unwrap();
+
+    let st_min_unreg = build_cdp_theme_status_with_roots(
+        minimal,
+        true,
+        Some("2.35.2".into()),
+        Some(&min_deploy),
+        Some(&inst_missing),
+        Some(&home),
+        Some(&roaming),
+    );
+    assert!(
+        !st_min_unreg.installed,
+        "minimal-theme 未在 config.json 启用 obsidian-prism 时不得判为已安装"
+    );
+    assert_eq!(st_min_unreg.version.as_deref(), Some("1.0.9-beta.1"));
+
+    set_plugin_registration_in_config(&cfg_dir.join("config.json"), "obsidian-prism", true)
+        .unwrap();
+    let st_min_ok = build_cdp_theme_status_with_roots(
+        minimal,
+        true,
+        Some("2.35.2".into()),
+        Some(&min_deploy),
+        Some(&inst_missing),
+        Some(&home),
+        Some(&roaming),
+    );
+    assert!(st_min_ok.installed);
+    assert_eq!(st_min_ok.version.as_deref(), Some("1.0.9-beta.1"));
+    assert_eq!(
+        st_min_ok.conflicts_with,
+        vec![CODEX_THEME_ID.to_string(), CHUANBAN_THEME_ID.to_string()]
+    );
 
     let _ = fs::remove_dir_all(&root);
 }
@@ -310,27 +364,76 @@ fn node_version_parser_and_minimum_gate() {
 fn cdp_theme_install_args_skip_i18n_when_context_viewer_present() {
     let codex = find_cdp_theme_spec(CODEX_THEME_ID).unwrap();
     let chuanban = find_cdp_theme_spec(CHUANBAN_THEME_ID).unwrap();
+    let minimal = find_cdp_theme_spec(MINIMAL_THEME_ID).unwrap();
 
     assert_eq!(
         build_cdp_theme_install_args(codex, true),
         vec!["install", "--without", "i18n"]
     );
     assert_eq!(build_cdp_theme_install_args(codex, false), vec!["install"]);
+    assert_eq!(build_cdp_theme_install_args(chuanban, true), vec!["install"]);
     assert_eq!(
-        build_cdp_theme_install_args(chuanban, true),
-        vec!["install"]
+        build_cdp_theme_install_args(minimal, true),
+        vec!["--install"]
     );
+    assert_eq!(
+        build_cdp_theme_install_args(minimal, false),
+        vec!["--install"]
+    );
+}
+
+#[test]
+fn minimal_theme_archive_filter_and_tree_validation() {
+    let minimal = find_cdp_theme_spec(MINIMAL_THEME_ID).unwrap();
+    assert!(should_keep_theme_archive_entry(minimal, Path::new("tools/install-plugin.cjs")));
+    assert!(should_keep_theme_archive_entry(minimal, Path::new("assets/logo.svg")));
+    assert!(should_keep_theme_archive_entry(minimal, Path::new("assets/chibi/cat.png")));
+    assert!(should_keep_theme_archive_entry(minimal, Path::new("sidecars/daemon/main.mjs")));
+    assert!(!should_keep_theme_archive_entry(
+        minimal,
+        Path::new("assets/screenshots/hero-dark.webp")
+    ));
+    assert!(!should_keep_theme_archive_entry(minimal, Path::new("docs/README.zh-CN.md")));
+    assert!(!should_keep_theme_archive_entry(minimal, Path::new("test/smoke.test.mjs")));
+    assert!(!should_keep_theme_archive_entry(
+        minimal,
+        Path::new(".github/workflows/ci.yml")
+    ));
+
+    let root = temp_test_dir("anybridge-test-minimal-tree");
+    assert!(validate_theme_installer_tree(&root, minimal).is_err());
+    for rel in [
+        "tools/install-plugin.cjs",
+        "cdp.js",
+        "inject.js",
+        "remove.js",
+        "plugin.json",
+        "package.json",
+        "assets/logo.svg",
+        "sidecars/daemon/main.mjs",
+        "sidecars/daemon/sidecar.json",
+    ] {
+        let p = root.join(rel);
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(p, "{}").unwrap();
+    }
+    assert!(validate_theme_installer_tree(&root, minimal).is_ok());
+    let _ = fs::remove_dir_all(&root);
 }
 
 #[test]
 fn cdp_theme_conflict_peers_are_symmetric() {
     assert_eq!(
         conflict_peer_ids(CODEX_THEME_ID),
-        vec![CHUANBAN_THEME_ID.to_string()]
+        vec![CHUANBAN_THEME_ID.to_string(), MINIMAL_THEME_ID.to_string()]
     );
     assert_eq!(
         conflict_peer_ids(CHUANBAN_THEME_ID),
-        vec![CODEX_THEME_ID.to_string()]
+        vec![CODEX_THEME_ID.to_string(), MINIMAL_THEME_ID.to_string()]
+    );
+    assert_eq!(
+        conflict_peer_ids(MINIMAL_THEME_ID),
+        vec![CODEX_THEME_ID.to_string(), CHUANBAN_THEME_ID.to_string()]
     );
     assert!(conflict_peer_ids(CONTEXT_VIEWER_ID).is_empty());
     assert!(conflict_peer_ids(USAGE_MONITOR_ID).is_empty());
@@ -489,6 +592,7 @@ fn conflict_matrix_is_symmetric_and_marks_active_entries() {
         make_stub(USAGE_MONITOR_ID, false),
         make_stub(CODEX_THEME_ID, true),
         make_stub(CHUANBAN_THEME_ID, false),
+        make_stub(MINIMAL_THEME_ID, false),
     ];
     apply_conflict_matrix(&mut items);
 
@@ -503,79 +607,33 @@ fn conflict_matrix_is_symmetric_and_marks_active_entries() {
     assert!(usage.conflicts.iter().any(|c| c.peer_id == CHUANBAN_THEME_ID
         && c.level == ConflictLevel::Overlap
         && !c.active));
+    assert!(usage.conflicts.iter().any(|c| c.peer_id == MINIMAL_THEME_ID
+        && c.level == ConflictLevel::Overlap
+        && !c.active));
 
     let chuanban = items.iter().find(|i| i.id == CHUANBAN_THEME_ID).unwrap();
-    assert_eq!(chuanban.conflicts_with, vec![CODEX_THEME_ID.to_string()]);
+    assert_eq!(
+        chuanban.conflicts_with,
+        vec![CODEX_THEME_ID.to_string(), MINIMAL_THEME_ID.to_string()]
+    );
     assert!(chuanban.conflicts.iter().any(|c| c.peer_id == CODEX_THEME_ID
         && c.level == ConflictLevel::Exclusive
         && c.active));
     assert!(chuanban.conflicts.iter().any(|c| c.peer_id == CONTEXT_VIEWER_ID
         && c.level == ConflictLevel::Overlap
         && c.active));
-}
 
-#[test]
-fn github_detail_whitelist_allows_registered_repos_and_rejects_arbitrary_ones() {
-    assert!(is_allowed_enhance_repo(CONTEXT_VIEWER_REPO));
-    assert!(is_allowed_enhance_repo(LOC_UPSTREAM_REPO));
-    assert!(is_allowed_enhance_repo("yuhuan-dev/antigravity-usage-monitor"));
-    assert!(is_allowed_enhance_repo("nkjDSLcvanv/antigravity-codex-theme"));
-    assert!(is_allowed_enhance_repo(
-        "Anarcadia/chuanban-antigravity-theme-patch"
-    ));
-    assert!(!is_allowed_enhance_repo("evil/arbitrary-repo"));
-    assert!(!is_allowed_enhance_repo(""));
+    let minimal = items.iter().find(|i| i.id == MINIMAL_THEME_ID).unwrap();
     assert_eq!(
-        build_raw_base_url("yuhuan-dev/antigravity-usage-monitor", "main"),
-        "https://raw.githubusercontent.com/yuhuan-dev/antigravity-usage-monitor/main"
+        minimal.conflicts_with,
+        vec![CODEX_THEME_ID.to_string(), CHUANBAN_THEME_ID.to_string()]
     );
-}
-
-#[test]
-fn github_image_proxy_whitelist_and_html_extractors_work() {
-    assert!(is_allowed_enhance_image_url(
-        "https://raw.githubusercontent.com/nkjDSLcvanv/antigravity-codex-theme/main/assets/demo.png"
-    ));
-    assert!(is_allowed_enhance_image_url(
-        "https://img.shields.io/static/v1?label=Node.js&message=%3E%3D%2022.13.0"
-    ));
-    assert!(is_allowed_enhance_image_url(
-        "https://camo.githubusercontent.com/abc123/6874747073"
-    ));
-    assert!(is_allowed_enhance_image_url(
-        "https://github.com/user-attachments/assets/e27c7621-b605-4fdf-9bc3-4fc12da85484"
-    ));
-    assert!(!is_allowed_enhance_image_url("http://raw.githubusercontent.com/a/b.png"));
-    assert!(!is_allowed_enhance_image_url("https://127.0.0.1/secret.png"));
-    assert!(!is_allowed_enhance_image_url("https://evil.example.com/a.png"));
-    assert!(!is_allowed_enhance_image_url("https://img.shields.io@evil.com/a.png"));
-    assert!(!is_allowed_enhance_image_url("https://img.shields.io:8443/a.png"));
-
-    let sample_html = r#"<html><head><meta name="description" content="Codex 主题插件 &amp; 工具 - a/b"></head><body data-default-branch="main"><a href="/a/b/stargazers"><strong>1.2k</strong></a><a href="/a/b/blob/main/LICENSE">MIT license</a><article class="markdown-body entry-content"><div align="center"><h1>Title</h1><article>nested</article></div></article></body></html>"#;
-    let article = extract_markdown_article(sample_html).expect("应提取出完整 markdown-body");
-    assert!(article.contains("<h1>Title</h1>"));
-    assert!(article.contains("<article>nested</article>"));
-    let meta = extract_page_meta(sample_html, "a/b");
-    assert_eq!(meta.default_branch.as_deref(), Some("main"));
-    assert_eq!(meta.description.as_deref(), Some("Codex 主题插件 & 工具"));
-    assert_eq!(meta.stars, Some(1200));
-    assert_eq!(meta.license.as_deref(), Some("MIT"));
-
-    assert!(html_has_significant_chinese("Google Antigravity 的 Codex 昼夜主题、自定义字体、模型额度、中文界面与实时会话统计插件"));
-    assert!(!html_has_significant_chinese("<h1>English Only README</h1><p>Hello world</p>"));
-
-    assert_eq!(
-        detect_image_mime(Some("image/svg+xml; charset=utf-8"), b"<svg></svg>", "https://img.shields.io/a"),
-        Some("image/svg+xml")
-    );
-    assert_eq!(
-        detect_image_mime(Some("application/octet-stream"), b"\x89PNG\r\n\x1a\nrest", "https://raw.githubusercontent.com/a"),
-        Some("image/png")
-    );
-    assert_eq!(
-        detect_image_mime(Some("text/html"), b"<html>not image</html>", "https://github.com/a"),
-        None
-    );
+    assert!(minimal.conflicts.iter().any(|c| c.peer_id == CODEX_THEME_ID
+        && c.level == ConflictLevel::Exclusive
+        && c.active));
+    assert!(minimal.conflicts.iter().any(|c| c.peer_id == CONTEXT_VIEWER_ID
+        && c.level == ConflictLevel::Overlap
+        && c.active));
 }
 
 #[test]
@@ -640,67 +698,6 @@ fn replace_dir_atomically_and_dir_sync_handle_fresh_reinstall_readonly_and_stale
     remove_dir_with_retry(&target).expect("卸载清理目录应成功");
     assert!(!target.exists());
     remove_dir_with_retry(&target).expect("重复清理不存在目录应保持幂等");
-
-    let _ = fs::remove_dir_all(&root);
-}
-
-#[test]
-fn native_plugin_zip_staging_and_reinstall_roundtrip_outside_plugins_dir() {
-    use std::io::Write;
-    let root = temp_test_dir("anybridge-test-native-zip-roundtrip");
-    let cfg_dir = root.join(".gemini").join("config");
-    fs::create_dir_all(&cfg_dir).unwrap();
-    let spec = find_native_plugin_spec(USAGE_MONITOR_ID).unwrap();
-
-    let zip_path = root.join("usage-monitor.zip");
-    {
-        let file = fs::File::create(&zip_path).unwrap();
-        let mut zw = zip::ZipWriter::new(file);
-        let opts = zip::write::SimpleFileOptions::default();
-        for (name, body) in [
-            ("usage-monitor/plugin.json", r#"{"name":"usage-monitor","version":"1.5.6"}"#),
-            ("usage-monitor/mcp_config.json", "{}"),
-            ("usage-monitor/assets/logo.svg", "<svg/>"),
-            ("usage-monitor/sidecars/panel/app.js", "console.log('ok');"),
-            ("usage-monitor/assets/demo.mp4", "ignored-video"),
-            ("usage-monitor/.github/workflows/ci.yml", "ignored-ci"),
-        ] {
-            zw.start_file(name, opts).unwrap();
-            zw.write_all(body.as_bytes()).unwrap();
-        }
-        zw.finish().unwrap();
-    }
-
-    let staging = cfg_dir.join(format!(".{}-staging-test", spec.plugin_dir_name));
-    fs::create_dir_all(&staging).unwrap();
-    crate::commands::plugin_asset::extract_zip_filtered(
-        &zip_path,
-        &staging,
-        1,
-        should_keep_native_plugin_entry,
-    )
-    .unwrap();
-    super::native_plugins::validate_native_plugin_tree(&staging).unwrap();
-    assert!(!cfg_dir.join("plugins").exists(), "校验通过前不应污染 plugins 目录");
-
-    let target = plugin_dir_under(&cfg_dir, spec);
-    replace_dir_atomically(spec.plugin_dir_name, &staging, &target).unwrap();
-    set_plugin_registration_in_config(&plugin_config_file_under(&cfg_dir), spec.plugin_dir_name, true)
-        .unwrap();
-
-    let st = build_native_plugin_status_with_root(spec, true, Some("2.35.2".into()), Some(&cfg_dir));
-    assert!(st.installed);
-    assert_eq!(st.version.as_deref(), Some("1.5.6"));
-    assert!(target.join("assets").join("logo.svg").is_file());
-    assert!(!target.join("assets").join("demo.mp4").exists());
-
-    // 对称卸载后状态归零
-    remove_dir_with_retry(&target).unwrap();
-    set_plugin_registration_in_config(&plugin_config_file_under(&cfg_dir), spec.plugin_dir_name, false)
-        .unwrap();
-    let st_after = build_native_plugin_status_with_root(spec, true, Some("2.35.2".into()), Some(&cfg_dir));
-    assert!(!st_after.installed);
-    assert_eq!(st_after.version, None);
 
     let _ = fs::remove_dir_all(&root);
 }

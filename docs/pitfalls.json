@@ -1372,6 +1372,24 @@
       },
       "regression_test": "scripts/ui-module-scope-guard.test.mjs::proxy-routes 添加模型按钮点击链路：独立模块作用域下点击「+ 添加模型」正常打开编辑器并渲染供应商模型",
       "severity": "high"
+    },
+    {
+      "id": "ag-github-release-redirect-and-prerelease-compare",
+      "title": "无 Release 仓库禁止把 /releases 重定向路径末段误当 tag，且预发布版本号必须正确升级至正式版",
+      "symptom": "GitHub 对无 Release 仓库访问 /releases/latest 会 200 重定向到 /{owner}/{repo}/releases。旧 fetch_latest_release_via_web_redirect 直接取 path.split('/').last() 返回了假标签 \"releases\" 并导致安装拼出 tags/releases.zip 404；同时 is_newer_version 按纯数字段比较时把 \"1.0.9\" ([1,0,9]) 判成小于 \"1.0.9-beta.1\" ([1,0,9,1]) 导致预发布升正式版漏报更新",
+      "lesson": "① 网页重定向提取 Release 标签必须走 extract_release_tag_from_redirect_path 严格匹配 /releases/tag/<tag>，命中 /releases 视为尚无发布并终止 3 次无效重试；② is_newer_version 必须先分离核心版本与 -prerelease，核心相同时无预发布后缀视为高于预发布版本",
+      "check": {
+        "type": "source_contains",
+        "file": "src-tauri/src/commands/extensions/updates_and_versions.rs",
+        "must_contain": "fn extract_release_tag_from_redirect_path"
+      },
+      "check_not": {
+        "type": "source_not_regex",
+        "file": "src-tauri/src/commands/extensions/updates_and_versions.rs",
+        "must_not_match": "path\\.split\\('/'\\)\\.last\\(\\)"
+      },
+      "regression_test": "src-tauri/src/commands/extensions/tests.rs::release_redirect_path_requires_tag_segment",
+      "severity": "high"
     }
   ]
 }

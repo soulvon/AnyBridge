@@ -22,23 +22,100 @@ pub(super) fn numeric_version_parts(version: &str) -> Vec<u32> {
         .collect()
 }
 
+fn split_core_and_prerelease(version: &str) -> (Vec<u32>, Option<String>) {
+    let norm = normalize_version(version);
+    let no_build = norm.split('+').next().unwrap_or("").trim();
+    let (core_str, pre_opt) = match no_build.split_once('-') {
+        Some((core, pre)) if !pre.trim().is_empty() => (core, Some(pre.trim().to_string())),
+        _ => (no_build, None),
+    };
+    (numeric_version_parts(core_str), pre_opt)
+}
+
+fn cmp_alpha_num_segment(a: &str, b: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    let a_num = a.parse::<u64>();
+    let b_num = b.parse::<u64>();
+    match (a_num, b_num) {
+        (Ok(x), Ok(y)) => x.cmp(&y),
+        (Ok(_), Err(_)) => Ordering::Less,
+        (Err(_), Ok(_)) => Ordering::Greater,
+        (Err(_), Err(_)) => {
+            let tokenize = |s: &str| -> Vec<(bool, String)> {
+                let mut out: Vec<(bool, String)> = Vec::new();
+                for ch in s.chars() {
+                    let is_digit = ch.is_ascii_digit();
+                    let lower = ch.to_ascii_lowercase();
+                    if let Some((prev_d, buf)) = out.last_mut() {
+                        if *prev_d == is_digit {
+                            buf.push(lower);
+                            continue;
+                        }
+                    }
+                    out.push((is_digit, lower.to_string()));
+                }
+                out
+            };
+            let ta = tokenize(a);
+            let tb = tokenize(b);
+            for ((da, sa), (db, sb)) in ta.iter().zip(tb.iter()) {
+                let ord = match (*da, *db) {
+                    (true, true) => sa.parse::<u64>().unwrap_or(0).cmp(&sb.parse::<u64>().unwrap_or(0)),
+                    (true, false) => Ordering::Less,
+                    (false, true) => Ordering::Greater,
+                    (false, false) => sa.cmp(sb),
+                };
+                if ord != Ordering::Equal {
+                    return ord;
+                }
+            }
+            ta.len().cmp(&tb.len())
+        }
+    }
+}
+
+fn compare_prerelease(latest: &str, current: &str) -> std::cmp::Ordering {
+    let l_segs: Vec<&str> = latest.split('.').filter(|s| !s.is_empty()).collect();
+    let c_segs: Vec<&str> = current.split('.').filter(|s| !s.is_empty()).collect();
+    for (l, c) in l_segs.iter().zip(c_segs.iter()) {
+        let ord = cmp_alpha_num_segment(l, c);
+        if ord != std::cmp::Ordering::Equal {
+            return ord;
+        }
+    }
+    l_segs.len().cmp(&c_segs.len())
+}
+
 pub(crate) fn is_newer_version(latest: &str, current: &str) -> Option<bool> {
-    let latest_parts = numeric_version_parts(latest);
-    let current_parts = numeric_version_parts(current);
+    use std::cmp::Ordering;
+    let (latest_parts, latest_pre) = split_core_and_prerelease(latest);
+    let (current_parts, current_pre) = split_core_and_prerelease(current);
     if latest_parts.is_empty() || current_parts.is_empty() {
         return None;
     }
     for i in 0..latest_parts.len().max(current_parts.len()) {
-        let latest = *latest_parts.get(i).unwrap_or(&0);
-        let current = *current_parts.get(i).unwrap_or(&0);
-        if latest > current {
-            return Some(true);
-        }
-        if latest < current {
-            return Some(false);
+        let l = *latest_parts.get(i).unwrap_or(&0);
+        let c = *current_parts.get(i).unwrap_or(&0);
+        if l != c {
+            return Some(l > c);
         }
     }
-    Some(false)
+    Some(match (latest_pre.as_deref(), current_pre.as_deref()) {
+        (None, None) => false,
+        (None, Some(_)) => true,
+        (Some(_), None) => false,
+        (Some(lp), Some(cp)) => compare_prerelease(lp, cp) == Ordering::Greater,
+    })
+}
+
+pub(super) fn extract_release_tag_from_redirect_path(path: &str) -> Option<String> {
+    let (_, after_tag) = path.split_once("/releases/tag/")?;
+    let clean = after_tag.trim_matches('/');
+    if clean.is_empty() {
+        None
+    } else {
+        Some(clean.to_string())
+    }
 }
 
 /// 构建带可选 GITHUB_TOKEN 的 GitHub 客户端，提升 API 限流阈值。
@@ -80,18 +157,26 @@ pub(super) async fn fetch_latest_release_via_web_redirect(repo: &str) -> Result<
         .send()
         .await
         .map_err(|e| format!("请求 GitHub 发布页失败 {}：{}", repo, e))?;
+    let status = response.status();
     let final_url = response.url().clone();
     let path = final_url.path();
-    let tag = path
-        .split('/')
-        .last()
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| format!("无法从 GitHub 重定向 URL 解析 release 标签 {}：{}", repo, path))?;
-    Ok(GithubRelease {
-        tag_name: tag.to_string(),
-        html_url: final_url.to_string(),
-        published_at: None,
-    })
+    if status == reqwest::StatusCode::NOT_FOUND {
+        return Err(format!("仓库 {} 尚无已发布的 GitHub Release", repo));
+    }
+    if let Some(tag) = extract_release_tag_from_redirect_path(path) {
+        return Ok(GithubRelease {
+            tag_name: tag,
+            html_url: final_url.to_string(),
+            published_at: None,
+        });
+    }
+    if path.trim_end_matches('/').ends_with("/releases") {
+        return Err(format!("仓库 {} 尚无已发布的 GitHub Release", repo));
+    }
+    Err(format!(
+        "无法从 GitHub 重定向 URL 解析 release 标签 {}：{}",
+        repo, path
+    ))
 }
 
 pub(super) async fn fetch_latest_release(repo: &str) -> Result<GithubRelease, String> {
@@ -100,6 +185,9 @@ pub(super) async fn fetch_latest_release(repo: &str) -> Result<GithubRelease, St
         match fetch_latest_release_attempt(repo).await {
             Ok(result) => return Ok(result),
             Err(e) => {
+                if e.contains("尚无已发布的 GitHub Release") {
+                    return Err(e);
+                }
                 last_err = e;
                 if attempt < 2 {
                     tokio::time::sleep(Duration::from_secs(2 * (attempt + 1) as u64)).await;
@@ -142,15 +230,20 @@ pub(super) async fn fetch_latest_release_attempt(repo: &str) -> Result<GithubRel
 pub(crate) async fn latest_release_tag(repo: &str) -> Result<String, String> {
     match fetch_latest_release(repo).await {
         Ok(release) => Ok(release.tag_name),
-        Err(api_err) => match fetch_latest_release_via_web_redirect(repo).await {
-            Ok(release) => Ok(release.tag_name),
-            Err(web_err) => Err(format!(
-                "无法获取 {} 的最新版本号：{}；{}",
-                repo,
-                api_err.trim_end_matches('。'),
-                web_err
-            )),
-        },
+        Err(api_err) => {
+            if api_err.contains("尚无已发布的 GitHub Release") {
+                return Err(api_err);
+            }
+            match fetch_latest_release_via_web_redirect(repo).await {
+                Ok(release) => Ok(release.tag_name),
+                Err(web_err) => Err(format!(
+                    "无法获取 {} 的最新版本号：{}；{}",
+                    repo,
+                    api_err.trim_end_matches('。'),
+                    web_err
+                )),
+            }
+        }
     }
 }
 

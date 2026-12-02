@@ -191,10 +191,28 @@ test('antigravity_enhance 双端独立弹窗、原项目命名、四卡分级冲
       hostInstalled: true,
       hostVersion: '2.34.0',
       compatible: true,
-      conflictsWith: ['antigravity-codex-theme'],
+      conflictsWith: ['antigravity-codex-theme', 'antigravity-minimal-theme'],
       conflicts: [
         { peerId: 'antigravity-codex-theme', level: 'exclusive', reasonCode: 'cdp_theme_daemon', reason: '', active: true },
+        { peerId: 'antigravity-minimal-theme', level: 'exclusive', reasonCode: 'cdp_theme_daemon', reason: '', active: false },
         { peerId: 'antigravity-context-viewer', level: 'overlap', reasonCode: 'viewer_chuanban_i18n_stats', reason: '', active: true },
+        { peerId: 'antigravity-usage-monitor', level: 'overlap', reasonCode: 'monitor_theme_coexist', reason: '', active: false },
+      ],
+    },
+    {
+      id: 'antigravity-minimal-theme',
+      name: 'antigravity-minimal-theme',
+      repo: 'gudaqi/antigravity-minimal-theme',
+      installed: false,
+      version: '1.0.9-beta.1',
+      hostInstalled: true,
+      hostVersion: '2.34.0',
+      compatible: true,
+      conflictsWith: ['antigravity-codex-theme', 'chuanban-antigravity-theme-patch'],
+      conflicts: [
+        { peerId: 'antigravity-codex-theme', level: 'exclusive', reasonCode: 'cdp_theme_daemon', reason: '', active: true },
+        { peerId: 'chuanban-antigravity-theme-patch', level: 'exclusive', reasonCode: 'cdp_theme_daemon', reason: '', active: false },
+        { peerId: 'antigravity-context-viewer', level: 'overlap', reasonCode: 'viewer_minimal_theme_i18n_telemetry', reason: '', active: true },
         { peerId: 'antigravity-usage-monitor', level: 'overlap', reasonCode: 'monitor_theme_coexist', reason: '', active: false },
       ],
     },
@@ -321,6 +339,7 @@ test('antigravity_enhance 双端独立弹窗、原项目命名、四卡分级冲
   assert.ok(desktopHtml.includes('antigravity-usage-monitor'), '用量监控原生插件应显示原始项目名');
   assert.ok(desktopHtml.includes('antigravity-codex-theme'), '应显示 antigravity-codex-theme 原始项目名');
   assert.ok(desktopHtml.includes('chuanban-antigravity-theme-patch'), '应显示船板原始项目名');
+  assert.ok(desktopHtml.includes('antigravity-minimal-theme'), '应显示 antigravity-minimal-theme 原始项目名');
   assert.ok(desktopHtml.includes('enhance-conflict-item is-exclusive'), '未装互斥主题卡片应展示硬互斥提醒条');
   assert.ok(desktopHtml.includes('enhance-conflict-item is-overlap is-compact'), '存在功能重叠的未装卡片应展示紧凑重叠提醒条');
   assert.ok(desktopHtml.includes('已安装 antigravity-codex-theme'), '未装互斥主题时应提示切换会先自动卸载已装主题');
@@ -435,7 +454,7 @@ test('antigravity_enhance 双端独立弹窗、原项目命名、四卡分级冲
     '仅功能重叠（非互斥）时确认框不得误报会自动卸载',
   );
 
-  // 3. 全局「检查更新」必须遍历全部 4 个桌面端插件
+  // 3. 全局「检查更新」必须遍历全部 5 个桌面端插件
   await sandbox.checkAllAntigravityEnhanceUpdates(null, 'antigravity');
   assert.deepEqual(
     checkedPluginIds,
@@ -444,8 +463,9 @@ test('antigravity_enhance 双端独立弹窗、原项目命名、四卡分级冲
       'antigravity-usage-monitor',
       'antigravity-codex-theme',
       'chuanban-antigravity-theme-patch',
+      'antigravity-minimal-theme',
     ],
-    '检查全部更新应覆盖全部四个桌面端增强插件',
+    '检查全部更新应覆盖全部五个桌面端增强插件',
   );
 
   // 4. 独立打开 Antigravity IDE 增强弹窗，完全隔离宿主视图与日志

@@ -439,6 +439,19 @@ async fn fetch_text_with_mirrors(client: &reqwest::Client, raw_url: &str) -> Opt
     None
 }
 
+pub(super) async fn fetch_raw_text_public(repo: &str, branch: &str, rel_path: &str) -> Option<String> {
+    let client = build_http_client(10, "AnyBridge-Enhance-Viewer").ok()?;
+    let clean_repo = repo.trim();
+    let clean_branch = branch.trim();
+    let clean_path = rel_path.trim().trim_start_matches('/');
+    let raw_url = format!("https://raw.githubusercontent.com/{clean_repo}/{clean_branch}/{clean_path}");
+    if let Some(text) = fetch_text_with_mirrors(&client, &raw_url).await {
+        return Some(text);
+    }
+    let gh_raw_url = format!("https://github.com/{clean_repo}/raw/{clean_branch}/{clean_path}");
+    fetch_text_with_mirrors(&client, &gh_raw_url).await
+}
+
 async fn fetch_readme_markdown(
     client: &reqwest::Client,
     repo: &str,

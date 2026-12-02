@@ -5,14 +5,18 @@
 //! - `antigravity-usage-monitor`（Antigravity 原生插件，零改包提供实时速率、上下文与配额面板）
 //! - `antigravity-codex-theme`（本地 CDP 通道注入 Codex 昼夜双主题与四态用量）
 //! - `chuanban-antigravity-theme-patch`（本地 CDP 通道注入莫兰迪/暖纸五段主题与统计面板）
+//! - `antigravity-minimal-theme`（托管同步极简/Codex 极简主题、刻度导航、五宠桌宠与 `custom.css` 热加载）
 //!
 //! 状态探测直接轻量读取文件与 `app.asar` header（毫秒级，不阻塞启动 Node）；
 //! 安装器托管在数据目录 `AnyBridge/enhance/<id>`，缺失或更新时复用扩展下载链路从 GitHub 拉取。
 
+mod cdp_theme_ops;
 mod cdp_themes;
 mod conflicts;
 mod github_detail;
 mod native_plugins;
+#[cfg(test)]
+mod github_and_native_tests;
 #[cfg(test)]
 mod tests;
 
@@ -34,9 +38,11 @@ use super::platforms::patch_antigravity_hub_asar;
 use super::plugin_asset::extract_zip_filtered;
 use super::system::HideWindow;
 
+use cdp_theme_ops::{
+    fetch_cdp_theme_latest_version, install_cdp_theme, uninstall_cdp_theme,
+};
 use cdp_themes::{
-    build_cdp_theme_status, find_cdp_theme_spec, has_active_hub_cdp_theme, install_cdp_theme,
-    uninstall_cdp_theme, CDP_THEME_SPECS,
+    build_cdp_theme_status, find_cdp_theme_spec, has_active_hub_cdp_theme, CDP_THEME_SPECS,
 };
 use conflicts::{apply_conflict_matrix, EnhanceConflict};
 use github_detail::{
@@ -590,18 +596,17 @@ pub async fn get_antigravity_enhance_status() -> Result<Vec<EnhanceItemStatus>, 
 
 #[tauri::command]
 pub async fn check_antigravity_enhance_update(id: String) -> Result<EnhanceUpdateInfo, String> {
-    let repo = if id == CONTEXT_VIEWER_ID {
-        CONTEXT_VIEWER_REPO
+    let latest = if id == CONTEXT_VIEWER_ID {
+        let tag = latest_release_tag(CONTEXT_VIEWER_REPO).await?;
+        normalize_version(&tag)
     } else if let Some(spec) = find_native_plugin_spec(&id) {
-        spec.repo
+        let tag = latest_release_tag(spec.repo).await?;
+        normalize_version(&tag)
     } else if let Some(spec) = find_cdp_theme_spec(&id) {
-        spec.repo
+        fetch_cdp_theme_latest_version(spec).await?
     } else {
         return Err(format!("暂不支持该增强项：{id}"));
     };
-
-    let tag = latest_release_tag(repo).await?;
-    let latest = normalize_version(&tag);
     if latest.is_empty() {
         return Err("上游版本号为空".to_string());
     }

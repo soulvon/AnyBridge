@@ -6,7 +6,7 @@
 
 use serde::Serialize;
 
-use super::cdp_themes::{CHUANBAN_THEME_ID, CODEX_THEME_ID};
+use super::cdp_themes::{CHUANBAN_THEME_ID, CODEX_THEME_ID, MINIMAL_THEME_ID};
 use super::native_plugins::USAGE_MONITOR_ID;
 use super::{EnhanceItemStatus, CONTEXT_VIEWER_ID};
 
@@ -122,6 +122,65 @@ const CONFLICT_RULES: &[ConflictRule] = &[
     },
     ConflictRule {
         subject_id: CHUANBAN_THEME_ID,
+        peer_id: USAGE_MONITOR_ID,
+        level: ConflictLevel::Overlap,
+        reason_code: "monitor_theme_coexist",
+        reason: "可共用调试通道并存；两者均含用量监控，如启用 usage-monitor 宿主翻译请关闭主题汉化。",
+    },
+    // 6. antigravity-minimal-theme 与现有两款 CDP 主题守护进程三向硬互斥：均注入全局 CSS 变量与布局脚本并抢占调试通道。
+    ConflictRule {
+        subject_id: MINIMAL_THEME_ID,
+        peer_id: CODEX_THEME_ID,
+        level: ConflictLevel::Exclusive,
+        reason_code: "cdp_theme_daemon",
+        reason: "同为本地 CDP 主题守护进程，并存会导致主题样式撕裂与重复注入；安装本插件前将自动卸载对方。",
+    },
+    ConflictRule {
+        subject_id: CODEX_THEME_ID,
+        peer_id: MINIMAL_THEME_ID,
+        level: ConflictLevel::Exclusive,
+        reason_code: "cdp_theme_daemon",
+        reason: "同为本地 CDP 主题守护进程，并存会导致主题样式撕裂与重复注入；安装本插件前将自动卸载对方。",
+    },
+    ConflictRule {
+        subject_id: MINIMAL_THEME_ID,
+        peer_id: CHUANBAN_THEME_ID,
+        level: ConflictLevel::Exclusive,
+        reason_code: "cdp_theme_daemon",
+        reason: "同为本地 CDP 主题守护进程，并存会导致主题样式撕裂与重复注入；安装本插件前将自动卸载对方。",
+    },
+    ConflictRule {
+        subject_id: CHUANBAN_THEME_ID,
+        peer_id: MINIMAL_THEME_ID,
+        level: ConflictLevel::Exclusive,
+        reason_code: "cdp_theme_daemon",
+        reason: "同为本地 CDP 主题守护进程，并存会导致主题样式撕裂与重复注入；安装本插件前将自动卸载对方。",
+    },
+    // 7. context-viewer ↔ minimal-theme：界面汉化、配额/用量面板能力重叠。
+    ConflictRule {
+        subject_id: CONTEXT_VIEWER_ID,
+        peer_id: MINIMAL_THEME_ID,
+        level: ConflictLevel::Overlap,
+        reason_code: "viewer_minimal_theme_i18n_telemetry",
+        reason: "两者均含界面汉化与用量/配额展示；并存时建议仅在一处开启汉化。",
+    },
+    ConflictRule {
+        subject_id: MINIMAL_THEME_ID,
+        peer_id: CONTEXT_VIEWER_ID,
+        level: ConflictLevel::Overlap,
+        reason_code: "viewer_minimal_theme_i18n_telemetry",
+        reason: "两者均含界面汉化与用量/配额展示；并存时建议仅在一处开启汉化。",
+    },
+    // 8. usage-monitor ↔ minimal-theme：可共用调试通道并存，提醒配额胶囊与宿主翻译勿重复开启。
+    ConflictRule {
+        subject_id: USAGE_MONITOR_ID,
+        peer_id: MINIMAL_THEME_ID,
+        level: ConflictLevel::Overlap,
+        reason_code: "monitor_theme_coexist",
+        reason: "可共用调试通道并存；两者均含用量监控，如启用 usage-monitor 宿主翻译请关闭主题汉化。",
+    },
+    ConflictRule {
+        subject_id: MINIMAL_THEME_ID,
         peer_id: USAGE_MONITOR_ID,
         level: ConflictLevel::Overlap,
         reason_code: "monitor_theme_coexist",

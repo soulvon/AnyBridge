@@ -34,6 +34,14 @@ const ANTIGRAVITY_ENHANCE_CATALOG = {
     tagKeys: ['agEnhance.chuanbanTagTheme', 'agEnhance.chuanbanTagZeroPatch', 'agEnhance.chuanbanTagAnalytics'],
     descKey: 'agEnhance.chuanbanDesc',
     introKeys: ['agEnhance.chuanbanIntro1', 'agEnhance.chuanbanIntro2', 'agEnhance.chuanbanIntro3']
+  },
+  'antigravity-minimal-theme': {
+    icon: 'palette',
+    mode: 'cdp-theme',
+    repo: 'gudaqi/antigravity-minimal-theme',
+    tagKeys: ['agEnhance.minimalTagTheme', 'agEnhance.minimalTagZeroPatch', 'agEnhance.minimalTagMascots', 'agEnhance.minimalTagCustomCss'],
+    descKey: 'agEnhance.minimalDesc',
+    introKeys: ['agEnhance.minimalIntro1', 'agEnhance.minimalIntro2', 'agEnhance.minimalIntro3']
   }
 };
 
@@ -94,6 +102,7 @@ const CONFLICT_REASON_I18N_KEYS = {
   codex_skip_i18n_with_viewer: 'agEnhance.conflictReasonCodexSkipI18n',
   viewer_with_codex_i18n: 'agEnhance.conflictReasonViewerWithCodex',
   viewer_chuanban_i18n_stats: 'agEnhance.conflictReasonViewerChuanban',
+  viewer_minimal_theme_i18n_telemetry: 'agEnhance.conflictReasonViewerMinimalTheme',
   monitor_theme_coexist: 'agEnhance.conflictReasonMonitorThemeCoexist'
 };
 

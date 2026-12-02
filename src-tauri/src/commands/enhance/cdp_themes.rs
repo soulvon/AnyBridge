@@ -1,30 +1,30 @@
-//! 白色 Antigravity 桌面端 CDP 零改包主题插件管理。
+//! 白色 Antigravity 桌面端零改包主题/光学增强套件管理。
 //!
 //! 收敛管理：
 //! - `antigravity-codex-theme`（`nkjDSLcvanv/antigravity-codex-theme`）
 //! - `chuanban-antigravity-theme-patch`（`Anarcadia/chuanban-antigravity-theme-patch`）
+//! - `antigravity-minimal-theme`（`gudaqi/antigravity-minimal-theme`，托管同步至 `~/.gemini/config/plugins/obsidian-prism`）
 //!
-//! 两者均走本地 CDP 调试通道实时注入主题与统计，不改 `app.asar`；
-//! 两者守护进程互斥，安装任一款前需先卸载已生效的另一款。
+//! 三者均走本地 CDP 调试通道实时注入主题与统计，不改 `app.asar`；
+//! 守护进程互斥，安装任一款前需先卸载已生效的其他互斥主题。
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::commands::extensions::{
-    download_asset_with, is_newer_version, latest_release_tag, normalize_version,
-};
-use crate::commands::plugin_asset::extract_zip_filtered;
+use crate::commands::extensions::{is_newer_version, normalize_version};
 use crate::commands::system::HideWindow;
 
+use super::native_plugins::{
+    read_plugin_enable_state, should_keep_native_plugin_entry, NativePluginEnableState,
+};
 use super::{
-    cached_latest_version, enhance_installer_dir, inspect_hub_asar_context_viewer,
-    replace_dir_atomically, set_cached_latest_version, should_keep_archive_entry,
-    EnhanceItemStatus,
+    cached_latest_version, enhance_installer_dir, should_keep_archive_entry, EnhanceItemStatus,
 };
 
 pub const CODEX_THEME_ID: &str = "antigravity-codex-theme";
 pub const CHUANBAN_THEME_ID: &str = "chuanban-antigravity-theme-patch";
+pub const MINIMAL_THEME_ID: &str = "antigravity-minimal-theme";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum VersionSource {
@@ -32,21 +32,35 @@ pub(crate) enum VersionSource {
     CoreManifest,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DeployTarget {
+    AntigravitySubdir(&'static str),
+    GeminiPluginDir(&'static str),
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum ThemeInstallerKind {
+    InstallMjs {
+        version_source: VersionSource,
+        win_vbs_name: &'static str,
+        mac_plists: &'static [&'static str],
+        linux_service: &'static str,
+        supports_without_i18n: bool,
+    },
+    MinimalPluginCli {
+        plugin_key: &'static str,
+        fallback_branch: &'static str,
+    },
+}
+
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct CdpThemeSpec {
     pub id: &'static str,
     pub repo: &'static str,
     pub description: &'static str,
-    pub deploy_dir_name: &'static str,
-    pub version_source: VersionSource,
+    pub deploy_target: DeployTarget,
     pub min_node: (u32, u32, u32),
-    #[allow(dead_code)]
-    pub win_vbs_name: &'static str,
-    #[allow(dead_code)]
-    pub mac_plists: &'static [&'static str],
-    #[allow(dead_code)]
-    pub linux_service: &'static str,
-    pub supports_without_i18n: bool,
+    pub installer: ThemeInstallerKind,
 }
 
 pub(crate) const CDP_THEME_SPECS: &[CdpThemeSpec] = &[
@@ -54,28 +68,43 @@ pub(crate) const CDP_THEME_SPECS: &[CdpThemeSpec] = &[
         id: CODEX_THEME_ID,
         repo: "nkjDSLcvanv/antigravity-codex-theme",
         description: "不修改安装包，通过本地 CDP 注入 Codex 纯白/炭灰昼夜双主题、原生设置页、中文界面与底部四态会话用量监控。",
-        deploy_dir_name: "codex-theme",
-        version_source: VersionSource::PackageJson,
+        deploy_target: DeployTarget::AntigravitySubdir("codex-theme"),
         min_node: (22, 13, 0),
-        win_vbs_name: "AntigravityCodexThemeDaemon.vbs",
-        mac_plists: &["com.antigravity.codex-theme.plist"],
-        linux_service: "antigravity-codex-theme.service",
-        supports_without_i18n: true,
+        installer: ThemeInstallerKind::InstallMjs {
+            version_source: VersionSource::PackageJson,
+            win_vbs_name: "AntigravityCodexThemeDaemon.vbs",
+            mac_plists: &["com.antigravity.codex-theme.plist"],
+            linux_service: "antigravity-codex-theme.service",
+            supports_without_i18n: true,
+        },
     },
     CdpThemeSpec {
         id: CHUANBAN_THEME_ID,
         repo: "Anarcadia/chuanban-antigravity-theme-patch",
         description: "不修改安装包，通过本地 CDP 注入莫兰迪与书卷暖纸五段主题、字体排版优化、中英双切与多维 Token 统计面板。",
-        deploy_dir_name: "theme-patch",
-        version_source: VersionSource::CoreManifest,
+        deploy_target: DeployTarget::AntigravitySubdir("theme-patch"),
         min_node: (22, 0, 0),
-        win_vbs_name: "AntigravityThemeDaemon.vbs",
-        mac_plists: &[
-            "com.antigravity.theme.plist",
-            "com.antigravity.customfont.plist",
-        ],
-        linux_service: "antigravity-theme.service",
-        supports_without_i18n: false,
+        installer: ThemeInstallerKind::InstallMjs {
+            version_source: VersionSource::CoreManifest,
+            win_vbs_name: "AntigravityThemeDaemon.vbs",
+            mac_plists: &[
+                "com.antigravity.theme.plist",
+                "com.antigravity.customfont.plist",
+            ],
+            linux_service: "antigravity-theme.service",
+            supports_without_i18n: false,
+        },
+    },
+    CdpThemeSpec {
+        id: MINIMAL_THEME_ID,
+        repo: "gudaqi/antigravity-minimal-theme",
+        description: "不修改安装包，集成极简灰白与 Codex 极简模式、左侧精密刻度导航、五宠 Q 版桌宠舞台及 custom.css 热加载。",
+        deploy_target: DeployTarget::GeminiPluginDir("obsidian-prism"),
+        min_node: (22, 0, 0),
+        installer: ThemeInstallerKind::MinimalPluginCli {
+            plugin_key: "obsidian-prism",
+            fallback_branch: "main",
+        },
     },
 ];
 
@@ -89,7 +118,13 @@ pub(crate) fn conflict_peer_ids(id: &str) -> Vec<String> {
 }
 
 pub(crate) fn default_deploy_dir(spec: &CdpThemeSpec) -> Option<PathBuf> {
-    dirs::home_dir().map(|h| h.join(".gemini").join("antigravity").join(spec.deploy_dir_name))
+    let home = dirs::home_dir()?;
+    Some(match spec.deploy_target {
+        DeployTarget::AntigravitySubdir(dir) => home.join(".gemini").join("antigravity").join(dir),
+        DeployTarget::GeminiPluginDir(dir) => {
+            home.join(".gemini").join("config").join("plugins").join(dir)
+        }
+    })
 }
 
 pub(crate) fn parse_node_version_output(raw: &str) -> Option<(u32, u32, u32)> {
@@ -147,20 +182,51 @@ pub(super) fn ensure_node_version_at_least(min: (u32, u32, u32)) -> Result<(u32,
     Ok(ver)
 }
 
-pub(crate) fn read_cdp_theme_version(dir: &Path, source: VersionSource) -> Option<String> {
-    if !dir.join("install.mjs").is_file() || !dir.join("core").join("daemon.mjs").is_file() {
-        return None;
+impl CdpThemeSpec {
+    pub(super) fn entry_script(&self) -> &'static str {
+        match self.installer {
+            ThemeInstallerKind::InstallMjs { .. } => "install.mjs",
+            ThemeInstallerKind::MinimalPluginCli { .. } => "tools/install-plugin.cjs",
+        }
     }
-    let ver_file = match source {
-        VersionSource::PackageJson => dir.join("package.json"),
-        VersionSource::CoreManifest => dir.join("core").join("manifest.json"),
-    };
-    let raw = fs::read_to_string(ver_file).ok()?;
+
+    pub(super) fn has_entry_script(&self, dir: &Path) -> bool {
+        dir.join(self.entry_script()).is_file()
+    }
+}
+
+fn read_json_version_field(path: &Path) -> Option<String> {
+    let raw = fs::read_to_string(path).ok()?;
     let json: serde_json::Value = serde_json::from_str(raw.trim_start_matches('\u{feff}')).ok()?;
     json.get("version")
         .and_then(|v| v.as_str())
         .map(normalize_version)
         .filter(|s| !s.is_empty())
+}
+
+pub(crate) fn read_cdp_theme_version(dir: &Path, spec: &CdpThemeSpec) -> Option<String> {
+    match spec.installer {
+        ThemeInstallerKind::InstallMjs { version_source, .. } => {
+            if !dir.join("install.mjs").is_file() || !dir.join("core").join("daemon.mjs").is_file()
+            {
+                return None;
+            }
+            let ver_file = match version_source {
+                VersionSource::PackageJson => dir.join("package.json"),
+                VersionSource::CoreManifest => dir.join("core").join("manifest.json"),
+            };
+            read_json_version_field(&ver_file)
+        }
+        ThemeInstallerKind::MinimalPluginCli { .. } => {
+            if !dir.join("plugin.json").is_file()
+                || !dir.join("sidecars").join("daemon").join("sidecar.json").is_file()
+            {
+                return None;
+            }
+            read_json_version_field(&dir.join("package.json"))
+                .or_else(|| read_json_version_field(&dir.join("plugin.json")))
+        }
+    }
 }
 
 pub(crate) fn user_config_enabled(deploy_dir: &Path) -> bool {
@@ -175,6 +241,23 @@ pub(crate) fn user_config_enabled(deploy_dir: &Path) -> bool {
     json.get("enabled").and_then(|v| v.as_bool()) != Some(false)
 }
 
+/// 解析 `~/.gemini/config/config.json` 路径（若部署目录位于 `.../plugins/<name>` 下则优先反推同根 `config.json` 便于隔离测试）。
+fn resolve_gemini_config_file(deploy_dir: &Path, home_dir: Option<&Path>) -> Option<PathBuf> {
+    if let Some(plugins_dir) = deploy_dir.parent() {
+        if plugins_dir
+            .file_name()
+            .and_then(|s| s.to_str())
+            .map(|s| s.eq_ignore_ascii_case("plugins"))
+            .unwrap_or(false)
+        {
+            if let Some(cfg_dir) = plugins_dir.parent() {
+                return Some(cfg_dir.join("config.json"));
+            }
+        }
+    }
+    home_dir.map(|h| h.join(".gemini").join("config").join("config.json"))
+}
+
 /// 检查对应操作系统的守护进程注册文件是否在位，避免卸载残留目录误判为“已安装”。
 pub(crate) fn service_registration_present_with_roots(
     spec: &CdpThemeSpec,
@@ -182,10 +265,19 @@ pub(crate) fn service_registration_present_with_roots(
     home_dir: Option<&Path>,
     roaming_dir: Option<&Path>,
 ) -> bool {
+    let ThemeInstallerKind::InstallMjs {
+        win_vbs_name,
+        mac_plists,
+        linux_service,
+        ..
+    } = spec.installer
+    else {
+        return true;
+    };
     #[cfg(target_os = "windows")]
     {
-        let _ = home_dir;
-        if deploy_dir.join(spec.win_vbs_name).is_file() {
+        let _ = (home_dir, mac_plists, linux_service);
+        if deploy_dir.join(win_vbs_name).is_file() {
             return true;
         }
         return roaming_dir
@@ -195,26 +287,25 @@ pub(crate) fn service_registration_present_with_roots(
                     .join("Start Menu")
                     .join("Programs")
                     .join("Startup")
-                    .join(spec.win_vbs_name)
+                    .join(win_vbs_name)
                     .is_file()
             })
             .unwrap_or(false);
     }
     #[cfg(target_os = "macos")]
     {
-        let _ = (deploy_dir, roaming_dir);
+        let _ = (deploy_dir, roaming_dir, win_vbs_name, linux_service);
         let Some(home) = home_dir else {
             return false;
         };
         let agents_dir = home.join("Library").join("LaunchAgents");
-        return spec
-            .mac_plists
+        return mac_plists
             .iter()
             .any(|plist| agents_dir.join(plist).is_file());
     }
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
-        let _ = (deploy_dir, roaming_dir);
+        let _ = (deploy_dir, roaming_dir, win_vbs_name, mac_plists);
         let Some(home) = home_dir else {
             return false;
         };
@@ -222,7 +313,7 @@ pub(crate) fn service_registration_present_with_roots(
             .join(".config")
             .join("systemd")
             .join("user")
-            .join(spec.linux_service)
+            .join(linux_service)
             .is_file();
     }
 }
@@ -233,12 +324,32 @@ pub(crate) fn is_cdp_theme_installed_at(
     home_dir: Option<&Path>,
     roaming_dir: Option<&Path>,
 ) -> bool {
-    deploy_dir.join("core").join("daemon.mjs").is_file()
-        && user_config_enabled(deploy_dir)
-        && service_registration_present_with_roots(spec, deploy_dir, home_dir, roaming_dir)
+    match spec.installer {
+        ThemeInstallerKind::InstallMjs { .. } => {
+            deploy_dir.join("core").join("daemon.mjs").is_file()
+                && user_config_enabled(deploy_dir)
+                && service_registration_present_with_roots(spec, deploy_dir, home_dir, roaming_dir)
+        }
+        ThemeInstallerKind::MinimalPluginCli { plugin_key, .. } => {
+            if !deploy_dir.join("plugin.json").is_file()
+                || !deploy_dir
+                    .join("sidecars")
+                    .join("daemon")
+                    .join("sidecar.json")
+                    .is_file()
+            {
+                return false;
+            }
+            resolve_gemini_config_file(deploy_dir, home_dir)
+                .map(|cfg| {
+                    read_plugin_enable_state(&cfg, plugin_key) == NativePluginEnableState::Enabled
+                })
+                .unwrap_or(false)
+        }
+    }
 }
 
-fn is_spec_installed_live(spec: &CdpThemeSpec) -> bool {
+pub(super) fn is_spec_installed_live(spec: &CdpThemeSpec) -> bool {
     let Some(deploy_dir) = default_deploy_dir(spec) else {
         return false;
     };
@@ -256,10 +367,18 @@ pub(crate) fn build_cdp_theme_install_args(
     spec: &CdpThemeSpec,
     context_viewer_installed: bool,
 ) -> Vec<&'static str> {
-    if spec.supports_without_i18n && context_viewer_installed {
-        vec!["install", "--without", "i18n"]
-    } else {
-        vec!["install"]
+    match spec.installer {
+        ThemeInstallerKind::InstallMjs {
+            supports_without_i18n,
+            ..
+        } => {
+            if supports_without_i18n && context_viewer_installed {
+                vec!["install", "--without", "i18n"]
+            } else {
+                vec!["install"]
+            }
+        }
+        ThemeInstallerKind::MinimalPluginCli { .. } => vec!["--install"],
     }
 }
 
@@ -278,10 +397,10 @@ pub(crate) fn build_cdp_theme_status_with_roots(
     let deploy_dir = deploy_override
         .map(PathBuf::from)
         .or_else(|| default_deploy_dir(spec));
-    let installer_version = read_cdp_theme_version(&installer_dir, spec.version_source);
+    let installer_version = read_cdp_theme_version(&installer_dir, spec);
     let deploy_version = deploy_dir
         .as_deref()
-        .and_then(|d| read_cdp_theme_version(d, spec.version_source));
+        .and_then(|d| read_cdp_theme_version(d, spec));
     let installed = deploy_dir
         .as_deref()
         .map(|d| is_cdp_theme_installed_at(spec, d, home_override, roaming_override))
@@ -291,13 +410,9 @@ pub(crate) fn build_cdp_theme_status_with_roots(
     let effective_ver = if installed {
         deploy_version.clone().or_else(|| installer_version.clone())
     } else {
-        installer_version.clone()
+        installer_version.clone().or_else(|| deploy_version.clone())
     };
-    let compare_base = if installed {
-        deploy_version.as_deref().or(installer_version.as_deref())
-    } else {
-        installer_version.as_deref()
-    };
+    let compare_base = effective_ver.as_deref();
     let has_update = match (latest_version.as_deref(), compare_base) {
         (Some(latest), Some(cur)) => is_newer_version(latest, cur).unwrap_or(false),
         _ => false,
@@ -346,225 +461,62 @@ pub(crate) fn build_cdp_theme_status(
     )
 }
 
-fn validate_theme_installer_tree(dir: &Path, spec: &CdpThemeSpec) -> Result<(), String> {
-    if !dir.join("install.mjs").is_file() || !dir.join("core").join("daemon.mjs").is_file() {
-        return Err("下载的源码包结构异常，缺少 install.mjs 或 core/daemon.mjs".to_string());
-    }
-    let ver_ok = match spec.version_source {
-        VersionSource::PackageJson => dir.join("package.json").is_file(),
-        VersionSource::CoreManifest => dir.join("core").join("manifest.json").is_file(),
-    };
-    if !ver_ok {
-        return Err("下载的源码包结构异常，缺少版本清单文件".to_string());
-    }
-    Ok(())
-}
-
-pub(crate) async fn ensure_cdp_theme_installer(
-    spec: &CdpThemeSpec,
-    force_download: bool,
-) -> Result<(PathBuf, Option<String>), String> {
-    let dir = enhance_installer_dir(spec.id);
-    if !force_download && validate_theme_installer_tree(&dir, spec).is_ok() {
-        return Ok((dir, None));
-    }
-
-    let tag = latest_release_tag(spec.repo).await?;
-    let clean_tag = tag.trim().to_string();
-    if clean_tag.is_empty() {
-        return Err(format!("未能获取 {} 的最新版本号", spec.id));
-    }
-    let archive_url = format!(
-        "https://github.com/{}/archive/refs/tags/{}.zip",
-        spec.repo, clean_tag
-    );
-    let filename = format!("anybridge_{}_{}.zip", spec.id, clean_tag);
-    let noop_progress = |_: &str, _: u8| {};
-    let archive_path =
-        download_asset_with(&archive_url, &filename, &noop_progress, 10, 90).await?;
-
-    let parent = dir
-        .parent()
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir);
-    let staging = parent.join(format!(".{}-staging-{}", spec.id, std::process::id()));
-    if staging.exists() {
-        let _ = fs::remove_dir_all(&staging);
-    }
-
-    let extract_res = (|| -> Result<(), String> {
-        fs::create_dir_all(&staging)
-            .map_err(|e| format!("创建临时解压目录失败 {}：{e}", staging.display()))?;
-        extract_zip_filtered(&archive_path, &staging, 1, should_keep_archive_entry)?;
-        validate_theme_installer_tree(&staging, spec)?;
-        replace_dir_atomically(spec.id, &staging, &dir)
-    })();
-
-    let _ = fs::remove_file(&archive_path);
-    if extract_res.is_err() {
-        let _ = fs::remove_dir_all(&staging);
-    }
-    extract_res?;
-
-    let ver = read_cdp_theme_version(&dir, spec.version_source)
-        .unwrap_or_else(|| normalize_version(&clean_tag));
-    set_cached_latest_version(spec.id, &ver);
-    Ok((dir, Some(ver)))
-}
-
-fn run_installer_cli(work_dir: &Path, args: &[&str]) -> Result<(bool, String), String> {
-    let mut command = Command::new("node");
-    command
-        .arg("--disable-warning=ExperimentalWarning")
-        .arg("install.mjs")
-        .args(args)
-        .current_dir(work_dir)
-        .env_remove("ELECTRON_RUN_AS_NODE")
-        .hide_window();
-    let output = command.output().map_err(|e| {
-        format!("启动 Node.js 失败：{e}。请确认已安装 Node.js >= 22 并在 PATH 中。")
-    })?;
-    let mut text = String::from_utf8_lossy(&output.stdout).to_string();
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    if !stderr.trim().is_empty() {
-        if !text.trim().is_empty() {
-            text.push('\n');
-        }
-        text.push_str(&stderr);
-    }
-    Ok((output.status.success(), text))
-}
-
-fn resolve_existing_installer_dir(spec: &CdpThemeSpec) -> Option<PathBuf> {
-    if let Some(deploy) = default_deploy_dir(spec) {
-        if deploy.join("install.mjs").is_file() {
-            return Some(deploy);
-        }
-    }
-    let cached = enhance_installer_dir(spec.id);
-    if cached.join("install.mjs").is_file() {
-        return Some(cached);
-    }
-    None
-}
-
-fn run_uninstall_without_lock(
-    spec: &CdpThemeSpec,
-    fallback_dir: Option<&Path>,
-) -> Result<String, String> {
-    let deploy_dir = default_deploy_dir(spec).ok_or_else(|| "无法定位用户主目录".to_string())?;
-    let cli_dir = if deploy_dir.join("install.mjs").is_file() {
-        deploy_dir.clone()
-    } else if let Some(fb) = fallback_dir {
-        fb.to_path_buf()
-    } else {
-        let cached = enhance_installer_dir(spec.id);
-        if cached.join("install.mjs").is_file() {
-            cached
-        } else {
-            return Err(format!("未找到 {} 的卸载脚本 install.mjs", spec.id));
-        }
-    };
-    let target_str = deploy_dir.to_string_lossy().to_string();
-    let (ok, text) = run_installer_cli(&cli_dir, &["uninstall", "--target-dir", &target_str])?;
-    if !ok {
-        return Err(if text.trim().is_empty() {
-            format!("卸载 {} 失败，未返回输出。", spec.id)
-        } else {
-            text
-        });
-    }
-    Ok(text)
-}
-
-pub(crate) async fn install_cdp_theme(
-    spec: &'static CdpThemeSpec,
-    force_update: bool,
-) -> Result<String, String> {
-    ensure_node_version_at_least(spec.min_node)?;
-
-    let local_dir = enhance_installer_dir(spec.id);
-    let has_cli = validate_theme_installer_tree(&local_dir, spec).is_ok();
-    let local_ver = read_cdp_theme_version(&local_dir, spec.version_source);
-    let cached_newer = match (cached_latest_version(spec.id), local_ver.as_deref()) {
-        (Some(latest), Some(cur)) => is_newer_version(&latest, cur) == Some(true),
-        _ => false,
-    };
-    let need_download = force_update || !has_cli || cached_newer;
-    let (dir, downloaded_ver) = ensure_cdp_theme_installer(spec, need_download).await?;
-
-    // 在持有 inject_lock 之前预备互斥插件的卸载器（如已安装但意外缺少本地 install.mjs），避免持锁后再做异步下载。
-    let mut peer_fallback_dirs: Vec<(CdpThemeSpec, Option<PathBuf>)> = Vec::new();
-    for peer_id in conflict_peer_ids(spec.id) {
-        if let Some(peer) = find_cdp_theme_spec(&peer_id) {
-            if is_spec_installed_live(peer) {
-                let fb = if resolve_existing_installer_dir(peer).is_none() {
-                    Some(ensure_cdp_theme_installer(peer, false).await?.0)
-                } else {
-                    None
-                };
-                peer_fallback_dirs.push((*peer, fb));
+pub(crate) fn should_keep_theme_archive_entry(spec: &CdpThemeSpec, rel: &Path) -> bool {
+    match spec.installer {
+        ThemeInstallerKind::InstallMjs { .. } => should_keep_archive_entry(rel),
+        ThemeInstallerKind::MinimalPluginCli { .. } => {
+            if !should_keep_native_plugin_entry(rel) {
+                return false;
             }
+            let norm = rel
+                .to_string_lossy()
+                .replace('\\', "/")
+                .to_ascii_lowercase();
+            let trimmed = norm.trim_start_matches('/');
+            !trimmed.starts_with("docs/")
+                && trimmed != "docs"
+                && !trimmed.starts_with("test/")
+                && trimmed != "test"
+                && !trimmed.starts_with("assets/screenshots/")
+                && trimmed != "assets/screenshots"
         }
     }
-
-    tauri::async_runtime::spawn_blocking(move || {
-        let _guard = crate::commands::inject_lock();
-        let asar = super::hub_asar_path()
-            .ok_or_else(|| "未检测到 Antigravity 桌面端安装目录，请先安装客户端。".to_string())?;
-        let viewer_installed = inspect_hub_asar_context_viewer(&asar)
-            .map(|p| p.installed)
-            .unwrap_or(false);
-
-        let mut logs: Vec<String> = Vec::new();
-        for (peer, fb) in peer_fallback_dirs {
-            if is_spec_installed_live(&peer) {
-                run_uninstall_without_lock(&peer, fb.as_deref())
-                    .map_err(|e| format!("无法自动卸载互斥插件 {}：{e}", peer.id))?;
-                logs.push(format!("已自动卸载互斥插件：{}", peer.id));
-            }
-        }
-
-        let install_args = build_cdp_theme_install_args(spec, viewer_installed);
-        let skipped_i18n = install_args.contains(&"--without");
-        let (ok, text) = run_installer_cli(&dir, &install_args)?;
-        if !ok {
-            return Err(if text.trim().is_empty() {
-                format!("安装 {} 执行失败，且没有输出。", spec.id)
-            } else {
-                text
-            });
-        }
-
-        if let Some(ver) = downloaded_ver {
-            logs.push(format!("已拉取 {} v{ver}", spec.id));
-        }
-        if !text.trim().is_empty() {
-            logs.push(text.trim().to_string());
-        }
-        if skipped_i18n {
-            logs.push(
-                "检测到已安装 antigravity-context-viewer，已跳过重复汉化模块（可在客户端设置页随时开启）。"
-                    .to_string(),
-            );
-        }
-        Ok(logs.join("\n"))
-    })
-    .await
-    .map_err(|e| e.to_string())?
 }
 
-pub(crate) async fn uninstall_cdp_theme(spec: &'static CdpThemeSpec) -> Result<String, String> {
-    let fallback_dir = if resolve_existing_installer_dir(spec).is_some() {
-        None
-    } else {
-        Some(ensure_cdp_theme_installer(spec, false).await?.0)
-    };
-
-    tauri::async_runtime::spawn_blocking(move || {
-        let _guard = crate::commands::inject_lock();
-        run_uninstall_without_lock(spec, fallback_dir.as_deref())
-    })
-    .await
-    .map_err(|e| e.to_string())?
+pub(crate) fn validate_theme_installer_tree(dir: &Path, spec: &CdpThemeSpec) -> Result<(), String> {
+    match spec.installer {
+        ThemeInstallerKind::InstallMjs { version_source, .. } => {
+            if !dir.join("install.mjs").is_file() || !dir.join("core").join("daemon.mjs").is_file()
+            {
+                return Err("下载的源码包结构异常，缺少 install.mjs 或 core/daemon.mjs".to_string());
+            }
+            let ver_ok = match version_source {
+                VersionSource::PackageJson => dir.join("package.json").is_file(),
+                VersionSource::CoreManifest => dir.join("core").join("manifest.json").is_file(),
+            };
+            if !ver_ok {
+                return Err("下载的源码包结构异常，缺少版本清单文件".to_string());
+            }
+            Ok(())
+        }
+        ThemeInstallerKind::MinimalPluginCli { .. } => {
+            let required = [
+                "tools/install-plugin.cjs",
+                "cdp.js",
+                "inject.js",
+                "remove.js",
+                "plugin.json",
+                "package.json",
+                "assets/logo.svg",
+                "sidecars/daemon/main.mjs",
+                "sidecars/daemon/sidecar.json",
+            ];
+            for rel in required {
+                if !dir.join(rel).is_file() {
+                    return Err(format!("下载的源码包结构异常，缺少 {rel}"));
+                }
+            }
+            Ok(())
+        }
+    }
 }

@@ -9,6 +9,17 @@
 > - `CHANGELOG.md`：一屏能读完、用户能看懂、只讲"你会得到什么"。一个版本 2-4 条。
 > - 本文件：可以写 `hudsucker=debug`、`passthroughParams`、栈追踪、判据与测试名。
 
+## v1.1.21（新增 antigravity-minimal-theme 增强插件与无 Release/预发布版本链路修复）
+
+- **声明式接入 `antigravity-minimal-theme`（`gudaqi/antigravity-minimal-theme`）**：
+  1. `src-tauri/src/commands/enhance/cdp_themes.rs` 新增 `MINIMAL_THEME_ID = "antigravity-minimal-theme"`，通过 `DeployTarget::GeminiPluginDir("obsidian-prism")` 与 `ThemeInstallerKind::MinimalPluginCli { plugin_key: "obsidian-prism", fallback_branch: "main" }` 适配其无官方 Release/Tag 的 `main` 分支源码包与 `tools/install-plugin.cjs --install` / `--uninstall --target` 部署机制；`should_keep_theme_archive_entry` 复用 `native_plugins::should_keep_native_plugin_entry` 保留 `assets/logo.svg` 与 `assets/chibi/*.png` 等运行时资产，仅过滤 `docs/`、`test/`、`assets/screenshots/` 与演示视频；`has_active_hub_cdp_theme()` 自动覆盖该插件以在客户端重启时保留 `--remote-debugging-port=0`。
+  2. 抽出 `src-tauri/src/commands/enhance/cdp_theme_ops.rs` 收敛 CDP 主题安装/卸载与拉取流程（保持单文件 ≤800 行），卸载时严格使用独立缓存目录作为工作目录，避开 Windows 上目标插件目录自删句柄锁定问题；`src-tauri/src/commands/enhance/conflicts.rs` 建立三向 `Exclusive` 互斥规则（`antigravity-codex-theme` / `chuanban-antigravity-theme-patch` / `antigravity-minimal-theme`）与 `Overlap` 共存提醒（`antigravity-usage-monitor` / `antigravity-context-viewer`）。
+  3. 前端 `ui/assets/scripts/platforms/antigravity_enhance_catalog.js`、`ui/assets/i18n/{zh-CN,en-US}.js` 补全目录元数据与双语文案；`src-tauri/src/commands/enhance/github_detail.rs` 开放白名单并提供 `fetch_raw_text_public` 复用。
+- **无 Release 仓库重定向假 tag 与预发布 SemVer 比较修复（`src-tauri/src/commands/extensions/updates_and_versions.rs`）**：
+  1. 发版前巡检确认 GitHub 对无 Release 仓库请求 `/releases/latest` 会 HTTP 200 重定向到 `/{owner}/{repo}/releases`；修复 `fetch_latest_release_via_web_redirect` 改由 `extract_release_tag_from_redirect_path` 严格匹配 `/releases/tag/<tag>`，命中 `/releases` 即刻确认无发布并终止 `fetch_latest_release` 3 次退避空转，让 `resolve_theme_upstream_source` 秒切至 `main` 分支 `package.json`。
+  2. 升级 `is_newer_version` 为先比数字核心版本再比 `-prerelease` 标识符（按 SemVer 修复 `1.0.9-beta.1` → `1.0.9` 被误判为非更新的缺陷），并在 `docs/pitfalls.json` 沉淀 `ag-github-release-redirect-and-prerelease-compare`（共 101 条）。
+- **验证方式**：`src-tauri/src/commands/extensions/tests.rs` 新增红-绿测试（`version_comparison_handles_prerelease_and_graduation`、`release_redirect_path_requires_tag_segment`）；`src-tauri/src/commands/enhance/{tests,github_and_native_tests}.rs` 与 `scripts/antigravity-settings-and-enhance.test.mjs` 补齐 5 卡渲染、3 向冲突对称性、完整生效链及归档过滤测试；隔离临时目录实跑过滤压缩包 `--install`（221 文件 + daemon PID）与 `--uninstall` 闭环，并用真实 Chromium 对接 `dev-sandbox` 验证 5 卡片 0 溢出布局及 `gudaqi/antigravity-minimal-theme` 在线 GitHub 详情页排版与图片加载；全量 `npm run verify` 与本地安装包构建通过。
+
 ## v1.1.20（前端 ES 模块跨文件引用修复、事件总线防静默与 AST 作用域门控）
 
 - **根因定位与全库清查**：

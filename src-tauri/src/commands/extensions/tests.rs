@@ -67,3 +67,35 @@ fn plugins_section_survives_config_rewrite() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn version_comparison_handles_prerelease_and_graduation() {
+    assert_eq!(is_newer_version("1.0.9-beta.2", "1.0.9-beta.1"), Some(true));
+    assert_eq!(is_newer_version("1.0.9-beta.10", "1.0.9-beta.2"), Some(true));
+    assert_eq!(is_newer_version("1.0.9-beta.1", "1.0.9-beta.1"), Some(false));
+    assert_eq!(is_newer_version("1.0.9", "1.0.9-beta.1"), Some(true));
+    assert_eq!(is_newer_version("1.0.9-beta.1", "1.0.9"), Some(false));
+    assert_eq!(is_newer_version("1.0.10-beta.1", "1.0.9"), Some(true));
+    assert_eq!(is_newer_version("v1.4.4", "1.4.3"), Some(true));
+}
+
+#[test]
+fn release_redirect_path_requires_tag_segment() {
+    assert_eq!(
+        extract_release_tag_from_redirect_path("/nkjDSLcvanv/antigravity-codex-theme/releases/tag/v1.4.3").as_deref(),
+        Some("v1.4.3")
+    );
+    assert_eq!(
+        extract_release_tag_from_redirect_path("/gudaqi/antigravity-minimal-theme/releases"),
+        None
+    );
+    assert_eq!(
+        extract_release_tag_from_redirect_path("/gudaqi/antigravity-minimal-theme/releases/latest"),
+        None
+    );
+    assert_eq!(
+        extract_release_tag_from_redirect_path("/gudaqi/antigravity-minimal-theme/releases/tag/"),
+        None
+    );
+}
+
