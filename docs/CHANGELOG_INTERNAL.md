@@ -9,6 +9,16 @@
 > - `CHANGELOG.md`：一屏能读完、用户能看懂、只讲"你会得到什么"。一个版本 2-4 条。
 > - 本文件：可以写 `hudsucker=debug`、`passthroughParams`、栈追踪、判据与测试名。
 
+## v1.1.22（GitHub 镜像测速首块化与下载压缩包 EOCD 完整性门控）
+
+- **根因定位**：
+  1. 用户本地安装 `v1.1.21` 后在面板点击安装 `antigravity-minimal-theme` 耗时 31 秒报错 `无效的 zip 包: invalid Zip archive: Could not find EOCD`。实测 6 路默认镜像确认：`codeload`/代理对 `/archive/refs/heads/main.zip`（16 MB）常忽略 `Range` 返回全量 `200 OK` 流，旧 `speed_test_mirrors` 调用 `resp.bytes().await` 在 10 秒超时内试图缓冲全量流导致所有有效源（`GitHub 原始`、`gh-proxy.com`、`ghfast.top`）均超时记为 `u64::MAX`，反而让几百毫秒返回 Cloudflare HTML 验证页（HTTP 200 `<!DOCTYPE html>`）的已失效镜像 `ghps.cc` 排成第一。
+  2. 旧 `download_from_url` 仅校 HTTP 状态码与 `Content-Length` 匹配，把 `ghps.cc` 返回的 HTML 写入 `.zip` 并返回 `Ok(())`，使 `download_asset_with` 直接采信并阻断后续可用源重试。
+- **核心修复（`src-tauri/src/commands/extensions/mod.rs`、`github_download.rs`）**：
+  1. `speed_test_mirrors` 抽出 `probe_mirror_url_latency` 与共享 `is_valid_binary_chunk`：对压缩包/二进制目标仅用 `resp.chunk().await` 读取首个非空分块计时并立即关闭流，同时拦截 `text/html`/`text/plain`/`application/json`、`<!doctype`/`<html`/`{` 开头及非 `PK`/`1f 8b` 魔数，彻底杜绝假 200 HTML 镜像抢跑与全量缓冲超时。
+  2. `download_from_url` 落盘前与首块流中即时拒收网页/错误头，落盘后新增 `validate_downloaded_file_integrity` 对 `.zip` 执行 `ZipArchive::new` EOCD 校验（对 `.tar.gz`/`.tgz` 校验归档完整性），失败立即清理坏临时文件；`download_asset_with` 新增 `is_non_retryable_mirror_error` 跳过 4 秒退避直接切换下一可用源。
+- **验证方式**：`src-tauri/src/commands/extensions/tests.rs` 新增本地异步 Mock HTTP 单测 `download_from_url_rejects_html_and_truncated_zip_without_eocd` 与 `speed_test_probe_accepts_streaming_zip_and_rejects_fake_html`（先红后绿 5/5 通过），真机直连 6 路镜像实测 `GitHub 原始` (`2416ms`) 与 `gh-proxy.com` (`2441ms`) 自动排前两名、4 路故障/超限源精准记 `u64::MAX`，`download_asset_with` + `extract_zip_filtered` 一次通过；并在 `docs/pitfalls.json` 沉淀第 102 条坑点 `mirror-speedtest-html-poisoning-and-zip-eocd-guard`，完成全量 `npm run verify` 与 `v1.1.22` 本地包构建。
+
 ## v1.1.21（新增 antigravity-minimal-theme 增强插件与无 Release/预发布版本链路修复）
 
 - **声明式接入 `antigravity-minimal-theme`（`gudaqi/antigravity-minimal-theme`）**：

@@ -99,3 +99,201 @@ fn release_redirect_path_requires_tag_segment() {
     );
 }
 
+#[tokio::test]
+async fn download_from_url_rejects_html_and_truncated_zip_without_eocd() {
+    use std::io::Write;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    let mut valid_zip_buf = std::io::Cursor::new(Vec::<u8>::new());
+    {
+        let mut zw = zip::ZipWriter::new(&mut valid_zip_buf);
+        let opts = zip::write::SimpleFileOptions::default();
+        zw.start_file("pkg/package.json", opts).unwrap();
+        zw.write_all(br#"{"version":"1.0.9-beta.1"}"#).unwrap();
+        zw.finish().unwrap();
+    }
+    let valid_zip = valid_zip_buf.into_inner();
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let valid_zip_srv = valid_zip.clone();
+    let srv = tokio::spawn(async move {
+        loop {
+            let Ok((mut sock, _)) = listener.accept().await else {
+                break;
+            };
+            let valid_zip_inner = valid_zip_srv.clone();
+            tokio::spawn(async move {
+                let mut req = [0u8; 2048];
+                let n = sock.read(&mut req).await.unwrap_or(0);
+                let head = String::from_utf8_lossy(&req[..n]);
+                let path = head
+                    .lines()
+                    .next()
+                    .and_then(|l| l.split_whitespace().nth(1))
+                    .unwrap_or("/");
+                if path.contains("html") {
+                    let body = b"<!DOCTYPE html><html>blocked</html>";
+                    let hdr = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    let _ = sock.write_all(hdr.as_bytes()).await;
+                    let _ = sock.write_all(body).await;
+                } else if path.contains("truncated") {
+                    let body = b"PK\x03\x04truncated-archive-without-eocd";
+                    let _ = sock
+                        .write_all(
+                            b"HTTP/1.1 200 OK\r\nContent-Type: application/zip\r\nConnection: close\r\n\r\n",
+                        )
+                        .await;
+                    let _ = sock.write_all(body).await;
+                } else {
+                    let _ = sock
+                        .write_all(
+                            b"HTTP/1.1 200 OK\r\nContent-Type: application/zip\r\nConnection: close\r\n\r\n",
+                        )
+                        .await;
+                    let _ = sock.write_all(&valid_zip_inner).await;
+                }
+                let _ = sock.shutdown().await;
+            });
+        }
+    });
+
+    let root = std::env::temp_dir().join(format!(
+        "anybridge-test-dl-guard-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir_all(&root).unwrap();
+    let noop = |_: &str, _: u8| {};
+
+    let html_dst = root.join("html.zip");
+    let html_res = github_download::download_from_url(
+        &format!("http://{addr}/fake-html/main.zip"),
+        &html_dst,
+        &noop,
+        0,
+        100,
+    )
+    .await;
+    assert!(
+        html_res.is_err(),
+        "镜像返回 HTTP 200 HTML 网页时必须拒绝下载并报错，而非写入 .zip 返回 Ok"
+    );
+
+    let trunc_dst = root.join("truncated.zip");
+    let trunc_res = github_download::download_from_url(
+        &format!("http://{addr}/truncated/main.zip"),
+        &trunc_dst,
+        &noop,
+        0,
+        100,
+    )
+    .await;
+    assert!(
+        trunc_res.is_err(),
+        "流式 zip 缺失 EOCD 时必须在下载校验阶段拒绝并返回 Err，触发镜像切换"
+    );
+
+    let ok_dst = root.join("valid.zip");
+    let ok_res = github_download::download_from_url(
+        &format!("http://{addr}/valid/main.zip"),
+        &ok_dst,
+        &noop,
+        0,
+        100,
+    )
+    .await;
+    assert!(ok_res.is_ok(), "合法流式 zip 应正常落盘校验通过：{ok_res:?}");
+    assert_eq!(fs::read(&ok_dst).unwrap(), valid_zip);
+
+    srv.abort();
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
+async fn speed_test_probe_accepts_streaming_zip_and_rejects_fake_html() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let srv = tokio::spawn(async move {
+        loop {
+            let Ok((mut sock, _)) = listener.accept().await else {
+                break;
+            };
+            tokio::spawn(async move {
+                let mut req = [0u8; 2048];
+                let n = sock.read(&mut req).await.unwrap_or(0);
+                let head = String::from_utf8_lossy(&req[..n]);
+                let path = head
+                    .lines()
+                    .next()
+                    .and_then(|l| l.split_whitespace().nth(1))
+                    .unwrap_or("/");
+                if path.contains("html") {
+                    let body = b"<!DOCTYPE html><html>Cloudflare check</html>";
+                    let hdr = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    let _ = sock.write_all(hdr.as_bytes()).await;
+                    let _ = sock.write_all(body).await;
+                } else {
+                    // 模拟 codeload 忽略 Range 直接返回 200 并发送大量 zip 字节，测速必须在读到首块后即返
+                    let _ = sock
+                        .write_all(
+                            b"HTTP/1.1 200 OK\r\nContent-Type: application/zip\r\nConnection: close\r\n\r\nPK\x03\x04",
+                        )
+                        .await;
+                    let _ = sock.flush().await;
+                    let pad = vec![0u8; 64 * 1024];
+                    for _ in 0..32 {
+                        if sock.write_all(&pad).await.is_err() {
+                            break;
+                        }
+                        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                    }
+                }
+                let _ = sock.shutdown().await;
+            });
+        }
+    });
+
+    let target_url = "https://github.com/gudaqi/antigravity-minimal-theme/archive/refs/heads/main.zip";
+    let html_probe = probe_mirror_url_latency(
+        &format!("http://{addr}/html/main.zip"),
+        target_url,
+    )
+    .await;
+    assert_eq!(
+        html_probe, None,
+        "测速遇到 HTTP 200 HTML 网页时必须判定为不可用"
+    );
+
+    let t0 = std::time::Instant::now();
+    let zip_probe = probe_mirror_url_latency(
+        &format!("http://{addr}/stream/main.zip"),
+        target_url,
+    )
+    .await;
+    assert!(
+        zip_probe.is_some(),
+        "忽略 Range 返回大流 ZIP 的有效镜像测速必须在首块即判定可用"
+    );
+    assert!(
+        t0.elapsed() < std::time::Duration::from_secs(3),
+        "测速只应读首块而非等全量 16s 下载完毕，实际耗时 {:?}",
+        t0.elapsed()
+    );
+
+    srv.abort();
+}
+

@@ -1390,6 +1390,24 @@
       },
       "regression_test": "src-tauri/src/commands/extensions/tests.rs::release_redirect_path_requires_tag_segment",
       "severity": "high"
+    },
+    {
+      "id": "mirror-speedtest-html-poisoning-and-zip-eocd-guard",
+      "title": "GitHub 镜像测速不得全量缓冲响应体，下载必须校验非 HTML 响应头/魔数与压缩包 EOCD 完整性",
+      "symptom": "speed_test_mirrors 对忽略 Range 的真实源码 zip 调 resp.bytes().await 导致 10s 超时全军覆没，反让返回 200 HTML 验证页的坏镜像（如 ghps.cc）几百 ms 胜出；download_from_url 未校验 Content-Type、文件头魔数与 Zip EOCD 即返回 Ok(()) 并跳过其他镜像，最终在解压时才炸 invalid Zip archive: Could not find EOCD",
+      "lesson": "① speed_test_mirrors 改用 resp.chunk().await 只读首个非空分块并调用 is_valid_binary_chunk 拒绝 text/html、<!doctype/<html、JSON 及非 PK/GZIP 魔数，避免大流测速超时误杀可用源；② download_from_url 流前与首块即时拒收网页/错误响应，落盘后执行 validate_downloaded_file_integrity（含 ZipArchive::new EOCD 校验与 tar.gz 读取校验），失败即删临时文件并由 download_asset_with 跳过不可重试节点顺延切换下一可用源",
+      "check": {
+        "type": "source_contains",
+        "file": "src-tauri/src/commands/extensions/github_download.rs",
+        "must_contain": "fn validate_downloaded_file_integrity"
+      },
+      "check_not": {
+        "type": "source_not_regex",
+        "file": "src-tauri/src/commands/extensions/mod.rs",
+        "must_not_match": "resp\\.bytes\\(\\)\\.await"
+      },
+      "regression_test": "src-tauri/src/commands/extensions/tests.rs::download_from_url_rejects_html_and_truncated_zip_without_eocd",
+      "severity": "high"
     }
   ]
 }

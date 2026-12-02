@@ -8,7 +8,7 @@ pub(super) const CPA_PORT: u16 = 8317;
 pub(super) const CPAMP_PORT: u16 = 18317;
 pub(super) const PROBE_TIMEOUT_MS: u64 = 1500;
 pub(super) const GITHUB_TIMEOUT_SECS: u64 = 15;
-pub(super) const MIRROR_SPEED_TEST_TIMEOUT_SECS: u64 = 10;
+pub(super) const MIRROR_SPEED_TEST_TIMEOUT_SECS: u64 = 6;
 
 // ═══════ GitHub 加速镜像源 ═══════
 
@@ -124,7 +124,129 @@ pub(crate) fn mirror_candidates(original_url: &str) -> Vec<String> {
     out
 }
 
-/// 并发测速：对每个启用的镜像发起 Range 请求下载 512KB，按耗时排序
+pub(super) fn url_expects_archive(url: &str) -> bool {
+    let clean = url
+        .split(['?', '#'])
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    clean.ends_with(".zip")
+        || clean.ends_with(".tar.gz")
+        || clean.ends_with(".tgz")
+        || clean.ends_with(".exe")
+        || clean.ends_with(".msi")
+        || clean.ends_with(".dmg")
+        || clean.ends_with(".appimage")
+        || clean.contains("/archive/")
+        || clean.contains("/releases/download/")
+}
+
+pub(super) fn content_type_is_text_or_html(content_type: Option<&str>) -> Option<&str> {
+    let ct = content_type?.split(';').next()?.trim();
+    if ct.eq_ignore_ascii_case("text/html")
+        || ct.eq_ignore_ascii_case("application/xhtml+xml")
+        || ct.eq_ignore_ascii_case("text/plain")
+        || ct.eq_ignore_ascii_case("application/json")
+    {
+        Some(ct)
+    } else {
+        None
+    }
+}
+
+pub(super) fn is_valid_binary_chunk(
+    target_url: &str,
+    content_type: Option<&str>,
+    first_chunk: &[u8],
+) -> Result<(), String> {
+    if first_chunk.is_empty() {
+        return Err("下载源返回内容为空".to_string());
+    }
+    if !url_expects_archive(target_url) {
+        return Ok(());
+    }
+    if let Some(ct) = content_type_is_text_or_html(content_type) {
+        return Err(format!(
+            "下载源返回了网页或文本响应（{ct}）而非安装包，已跳过"
+        ));
+    }
+
+    let trimmed = first_chunk
+        .iter()
+        .copied()
+        .skip_while(|b| b.is_ascii_whitespace())
+        .take(16)
+        .collect::<Vec<u8>>();
+    let head_lower = String::from_utf8_lossy(&trimmed).to_ascii_lowercase();
+    if head_lower.starts_with("<!doctype")
+        || head_lower.starts_with("<html")
+        || head_lower.starts_with("<head")
+        || head_lower.starts_with('{')
+    {
+        return Err("下载源返回了 HTML 或 JSON 错误页面而非安装包，已跳过".to_string());
+    }
+
+    let clean_path = target_url
+        .split(['?', '#'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if clean_path.ends_with(".zip") && !first_chunk.starts_with(b"PK") {
+        return Err("下载源返回的数据不是有效的 ZIP 文件头，已跳过".to_string());
+    }
+    if (clean_path.ends_with(".tar.gz") || clean_path.ends_with(".tgz"))
+        && !first_chunk.starts_with(&[0x1f, 0x8b])
+    {
+        return Err("下载源返回的数据不是有效的 GZIP 文件头，已跳过".to_string());
+    }
+    Ok(())
+}
+
+pub(super) async fn probe_mirror_url_latency(
+    probe_url: &str,
+    expected_target_url: &str,
+) -> Option<u64> {
+    let client = crate::commands::apply_system_proxy(reqwest::Client::builder())
+        .timeout(Duration::from_secs(MIRROR_SPEED_TEST_TIMEOUT_SECS))
+        .build()
+        .ok()?;
+    let start = std::time::Instant::now();
+    let mut resp = client
+        .get(probe_url)
+        .header("Range", "bytes=0-65535")
+        .header("User-Agent", format!("AnyBridge/{}", env!("CARGO_PKG_VERSION")))
+        .send()
+        .await
+        .ok()?;
+    if !resp.status().is_success() && resp.status() != reqwest::StatusCode::PARTIAL_CONTENT {
+        return None;
+    }
+    let ct = resp
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
+    if url_expects_archive(expected_target_url) && content_type_is_text_or_html(ct.as_deref()).is_some()
+    {
+        return None;
+    }
+    // 仅读首个非空分块验证有效性与首包延迟：GitHub 源码 zip 常忽略 Range 发全量流，
+    // 若在测速阶段全量缓冲正文会导致有效源全部超时并让短小的假 HTML 页胜出。
+    while let Ok(Some(chunk)) = resp.chunk().await {
+        if chunk.is_empty() {
+            continue;
+        }
+        return if is_valid_binary_chunk(expected_target_url, ct.as_deref(), &chunk).is_ok() {
+            Some(start.elapsed().as_millis() as u64)
+        } else {
+            None
+        };
+    }
+    None
+}
+
+/// 并发测速：对每个启用的镜像探测首块响应与内容有效性，按耗时排序
 pub(super) async fn speed_test_mirrors(test_url: &str) -> Vec<(GithubMirror, u64)> {
     let mirrors: Vec<GithubMirror> = load_mirrors()
         .into_iter()
@@ -134,35 +256,13 @@ pub(super) async fn speed_test_mirrors(test_url: &str) -> Vec<(GithubMirror, u64
     let mut handles = Vec::new();
     for mirror in mirrors {
         let url = build_mirror_url(test_url, &mirror);
+        let expected_url = test_url.to_string();
         let mirror_clone = mirror.clone();
         handles.push(tokio::spawn(async move {
-            let client = match crate::commands::apply_system_proxy(reqwest::Client::builder())
-                .timeout(Duration::from_secs(MIRROR_SPEED_TEST_TIMEOUT_SECS))
-                .build()
-            {
-                Ok(c) => c,
-                Err(_) => return (mirror_clone, u64::MAX),
-            };
-            let start = std::time::Instant::now();
-            let resp = match client
-                .get(&url)
-                .header("Range", "bytes=0-524287") // 512KB
-                .header("User-Agent", format!("AnyBridge/{}", env!("CARGO_PKG_VERSION")))
-                .send()
+            let duration = probe_mirror_url_latency(&url, &expected_url)
                 .await
-            {
-                Ok(r) => r,
-                Err(_) => return (mirror_clone, u64::MAX),
-            };
-            // 200 或 206 都算成功
-            if !resp.status().is_success() && resp.status() != reqwest::StatusCode::PARTIAL_CONTENT {
-                return (mirror_clone, u64::MAX);
-            }
-            // 尝试读取少量数据确认可用
-            match resp.bytes().await {
-                Ok(bytes) if !bytes.is_empty() => (mirror_clone, start.elapsed().as_millis() as u64),
-                _ => (mirror_clone, u64::MAX),
-            }
+                .unwrap_or(u64::MAX);
+            (mirror_clone, duration)
         }));
     }
 

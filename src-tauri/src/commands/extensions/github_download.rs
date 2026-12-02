@@ -416,7 +416,54 @@ pub(super) fn build_download_client() -> Result<reqwest::Client, String> {
 /// 进度回调：调用方决定进度事件投递到哪个界面（扩展部署 / 插件部署）。
 pub(crate) type DownloadProgress<'a> = &'a (dyn Fn(&str, u8) + Send + Sync);
 
-/// 从单个 URL 下载文件（带进度回调 + 停滞检测），返回下载的临时文件路径
+pub(super) fn validate_downloaded_file_integrity(path: &Path, url: &str) -> Result<(), String> {
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let clean_url = url
+        .split(['?', '#'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+
+    if name.ends_with(".zip") || clean_url.ends_with(".zip") {
+        let file = fs::File::open(path).map_err(|e| format!("无法打开下载文件校验：{e}"))?;
+        zip::ZipArchive::new(file)
+            .map_err(|e| format!("下载的 zip 压缩包不完整或已损坏（{e}），将切换镜像重试"))?;
+        return Ok(());
+    }
+
+    if name.ends_with(".tar.gz")
+        || name.ends_with(".tgz")
+        || clean_url.ends_with(".tar.gz")
+        || clean_url.ends_with(".tgz")
+    {
+        use flate2::read::GzDecoder;
+        let file = fs::File::open(path).map_err(|e| format!("无法打开下载文件校验：{e}"))?;
+        let mut tar = tar::Archive::new(GzDecoder::new(file));
+        let entries = tar
+            .entries()
+            .map_err(|e| format!("下载的 tar.gz 压缩包不完整（{e}），将切换镜像重试"))?;
+        for entry in entries {
+            entry.map_err(|e| format!("下载的 tar.gz 内容损坏（{e}），将切换镜像重试"))?;
+        }
+        return Ok(());
+    }
+
+    Ok(())
+}
+
+pub(super) fn is_non_retryable_mirror_error(err: &str) -> bool {
+    err.contains("HTTP 403")
+        || err.contains("HTTP 404")
+        || err.contains("HTTP 410")
+        || err.contains("下载源返回了")
+        || err.contains("下载源返回的")
+}
+
+/// 从单个 URL 下载文件（带进度回调 + 停滞检测 + 首块/压缩包完整性校验）
 pub(super) async fn download_from_url(
     url: &str,
     tmp: &Path,
@@ -435,6 +482,18 @@ pub(super) async fn download_from_url(
     if !status.is_success() {
         return Err(format!("下载发布包失败：HTTP {}", status));
     }
+    let content_type = response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
+    if url_expects_archive(url) {
+        if let Some(ct) = content_type_is_text_or_html(content_type.as_deref()) {
+            return Err(format!(
+                "下载源返回了网页或文本响应（{ct}）而非安装包，已跳过"
+            ));
+        }
+    }
 
     let total = response.content_length();
     let mut file = tokio::fs::File::create(tmp)
@@ -442,58 +501,68 @@ pub(super) async fn download_from_url(
         .map_err(|e| format!("无法创建临时文件: {}", e))?;
 
     let mut downloaded: u64 = 0;
+    let mut checked_first_chunk = false;
     let mut stream = response.bytes_stream();
     let mut last_emit = std::time::Instant::now();
     const STALL_TIMEOUT: Duration = Duration::from_secs(30);
 
-    loop {
-        let chunk_future = stream.next();
-        match tokio::time::timeout(STALL_TIMEOUT, chunk_future).await {
-            Ok(Some(chunk)) => {
-                let data = chunk.map_err(|e| format!("下载失败: {}", e))?;
-                tokio::io::AsyncWriteExt::write_all(&mut file, &data)
-                    .await
-                    .map_err(|e| format!("写入临时文件失败: {}", e))?;
-                downloaded += data.len() as u64;
+    let stream_res: Result<(), String> = async {
+        loop {
+            let chunk_future = stream.next();
+            match tokio::time::timeout(STALL_TIMEOUT, chunk_future).await {
+                Ok(Some(chunk)) => {
+                    let data = chunk.map_err(|e| format!("下载失败: {}", e))?;
+                    if !data.is_empty() && !checked_first_chunk {
+                        is_valid_binary_chunk(url, content_type.as_deref(), &data)?;
+                        checked_first_chunk = true;
+                    }
+                    tokio::io::AsyncWriteExt::write_all(&mut file, &data)
+                        .await
+                        .map_err(|e| format!("写入临时文件失败: {}", e))?;
+                    downloaded += data.len() as u64;
 
-                if last_emit.elapsed() >= Duration::from_millis(400) {
-                    let (pct, msg) = if let Some(total) = total {
-                        let p = base_percent
-                            + ((downloaded as f64 / total as f64)
-                                * (end_percent - base_percent) as f64) as u8;
-                        (
-                            p,
-                            format!(
-                                "下载中 {:.1} / {:.1} MB",
-                                downloaded as f64 / 1_000_000.0,
-                                total as f64 / 1_000_000.0
-                            ),
-                        )
-                    } else {
-                        (
-                            base_percent,
-                            format!("下载中 {:.1} MB", downloaded as f64 / 1_000_000.0),
-                        )
-                    };
-                    on_progress(&msg, pct);
-                    last_emit = std::time::Instant::now();
+                    if last_emit.elapsed() >= Duration::from_millis(400) {
+                        let (pct, msg) = if let Some(total) = total {
+                            let p = base_percent
+                                + ((downloaded as f64 / total as f64)
+                                    * (end_percent - base_percent) as f64) as u8;
+                            (
+                                p,
+                                format!(
+                                    "下载中 {:.1} / {:.1} MB",
+                                    downloaded as f64 / 1_000_000.0,
+                                    total as f64 / 1_000_000.0
+                                ),
+                            )
+                        } else {
+                            (
+                                base_percent,
+                                format!("下载中 {:.1} MB", downloaded as f64 / 1_000_000.0),
+                            )
+                        };
+                        on_progress(&msg, pct);
+                        last_emit = std::time::Instant::now();
+                    }
+                }
+                Ok(None) => break, // stream ended
+                Err(_) => {
+                    return Err(format!(
+                        "下载停滞超时（{}s 无数据），已下载 {:.1} MB",
+                        STALL_TIMEOUT.as_secs(),
+                        downloaded as f64 / 1_000_000.0
+                    ));
                 }
             }
-            Ok(None) => break, // stream ended
-            Err(_) => {
-                return Err(format!(
-                    "下载停滞超时（{}s 无数据），已下载 {:.1} MB",
-                    STALL_TIMEOUT.as_secs(),
-                    downloaded as f64 / 1_000_000.0
-                ));
-            }
         }
+        Ok(())
     }
+    .await;
 
-    // 刷新文件确保数据落盘
-    tokio::io::AsyncWriteExt::flush(&mut file)
-        .await
-        .map_err(|e| format!("刷新临时文件失败: {}", e))?;
+    drop(file);
+    if let Err(err) = stream_res {
+        let _ = tokio::fs::remove_file(tmp).await;
+        return Err(err);
+    }
 
     // 文件大小校验
     let file_size = tokio::fs::metadata(tmp)
@@ -501,15 +570,29 @@ pub(super) async fn download_from_url(
         .map(|m| m.len())
         .unwrap_or(0);
     if file_size == 0 {
+        let _ = tokio::fs::remove_file(tmp).await;
         return Err("下载完成但文件为空，可能下载源异常".into());
     }
     if let Some(expected) = total {
         if file_size != expected {
+            let _ = tokio::fs::remove_file(tmp).await;
             return Err(format!(
                 "下载文件大小不匹配：期望 {} 字节，实际 {} 字节",
                 expected, file_size
             ));
         }
+    }
+
+    let tmp_path = tmp.to_path_buf();
+    let url_owned = url.to_string();
+    let integrity = tokio::task::spawn_blocking(move || {
+        validate_downloaded_file_integrity(&tmp_path, &url_owned)
+    })
+    .await
+    .map_err(|e| format!("校验下载文件失败：{e}"))?;
+    if let Err(err) = integrity {
+        let _ = tokio::fs::remove_file(tmp).await;
+        return Err(err);
     }
 
     Ok(())
@@ -585,6 +668,9 @@ pub(crate) async fn download_asset_with(
                 Err(e) => {
                     mirror_err = e;
                     let _ = tokio::fs::remove_file(&tmp).await;
+                    if is_non_retryable_mirror_error(&mirror_err) {
+                        break;
+                    }
                 }
             }
         }
