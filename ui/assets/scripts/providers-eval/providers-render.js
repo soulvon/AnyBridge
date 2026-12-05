@@ -65,7 +65,10 @@ function renderProviderToolbarState(total, visible) {
   }
   ['providerBulkEnableBtn', 'providerBulkDisableBtn', 'providerBulkDeleteBtn'].forEach(id => {
     const btn = document.getElementById(id);
-    if (btn) btn.disabled = providerBulkRunning || selectedCount === 0;
+    if (btn) {
+      btn.disabled = providerBulkRunning || selectedCount === 0;
+      btn.hidden = selectedCount === 0;
+    }
   });
 }
 

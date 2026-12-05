@@ -42,7 +42,7 @@ function forwardToCodeium(body, stream, headers, path, id) {
   fwdHeaders['content-length'] = body.length;
 
   const fwdReq = https.request({
-    agent: httpsAgentFor(),
+    agent: httpsAgentFor(undefined, UPSTREAM),
     hostname: UPSTREAM,
     port: 443,
     path,

@@ -49,6 +49,14 @@
             </svg>
             <span>系统提示词</span>
           </button>
+          <button type="button" class="settings-modal-nav-item settings-menu-item" data-settings-panel="network">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10"></circle>
+              <line x1="2" y1="12" x2="22" y2="12"></line>
+              <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
+            </svg>
+            <span>网络代理</span>
+          </button>
           <button type="button" class="settings-modal-nav-item settings-menu-item" data-settings-panel="6">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
@@ -304,6 +312,48 @@
               <div class="setting-ctrl">
                 <input class="field-input" style="width:220px;font-size:12px;"
                   data-config-key="SYSTEM_PROMPT_PATH" value="./prompts/system-prompt.md">
+              </div>
+            </div>
+          </div>
+
+          <!-- ═══ 3.5 网络代理 ═══ -->
+          <div class="settings-panel" data-panel-id="network">
+            <div class="setting-row">
+              <div>
+                <div class="setting-label">出站代理方式</div>
+                <div class="setting-desc">统一作用于本地网关、连接测试与 Cursor 接管，本机回环流量自动直连</div>
+              </div>
+              <div class="setting-ctrl">
+                <div class="theme-style-seg theme-style-seg-3" id="outboundProxyModeSeg" role="radiogroup" aria-label="出站代理方式">
+                  <button type="button" class="theme-style-btn is-active" role="radio" aria-checked="true"
+                    data-outbound-proxy-mode="system" data-action="selectOutboundProxyMode" data-arg="system">跟随系统</button>
+                  <button type="button" class="theme-style-btn" role="radio" aria-checked="false"
+                    data-outbound-proxy-mode="custom" data-action="selectOutboundProxyMode" data-arg="custom">自定义</button>
+                  <button type="button" class="theme-style-btn" role="radio" aria-checked="false"
+                    data-outbound-proxy-mode="direct" data-action="selectOutboundProxyMode" data-arg="direct">直连</button>
+                </div>
+              </div>
+            </div>
+            <div class="setting-row" id="outboundProxyCustomRow" hidden>
+              <div>
+                <div class="setting-label">自定义代理地址</div>
+                <div class="setting-desc">支持 http、https、socks5 与 socks5h 协议，可携带认证信息</div>
+              </div>
+              <div class="setting-ctrl">
+                <input class="field-input" id="outboundProxyCustomInput" type="text" style="width:240px;font-size:12px;"
+                  placeholder="http://127.0.0.1:7897" autocomplete="off">
+              </div>
+            </div>
+            <div class="setting-row">
+              <div>
+                <div class="setting-label">当前代理状态</div>
+                <div class="setting-desc" id="outboundProxyStatusText">正在读取系统代理配置</div>
+              </div>
+              <div class="setting-ctrl" style="display:flex;gap:8px;align-items:center;">
+                <button type="button" class="btn-ghost accent" id="outboundProxyRefreshBtn"
+                  data-action="refreshOutboundProxySettings" data-pass-this>重新检测</button>
+                <button type="button" class="btn-primary" id="outboundProxySaveBtn"
+                  data-action="saveOutboundProxySettings" data-pass-this>保存代理</button>
               </div>
             </div>
           </div>

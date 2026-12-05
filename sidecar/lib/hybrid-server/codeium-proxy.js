@@ -105,7 +105,7 @@ export function createCodeiumProxy({
     if (typeof res.once === 'function') res.once('close', onClientClose);
 
     const proxyReq = https.request({
-      agent: httpsAgentFor(PROXY_HTTPS_AGENT),
+      agent: httpsAgentFor(PROXY_HTTPS_AGENT, upstream),
       hostname: upstream,
       port: 443,
       path: upstreamPath,

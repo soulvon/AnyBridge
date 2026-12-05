@@ -77,7 +77,7 @@ export function officialRequestWithHardTimeout(host, options, payload, onRespons
     };
 
     const upstream = https.request({
-      agent: httpsAgentFor(SHARED_HTTPS_AGENT),
+      agent: httpsAgentFor(SHARED_HTTPS_AGENT, host),
       hostname: host,
       port: 443,
       signal: abort.signal,

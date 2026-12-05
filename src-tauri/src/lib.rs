@@ -140,6 +140,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::config::load_config,
             commands::config::save_config,
+            commands::outbound_proxy::get_outbound_proxy_settings,
+            commands::outbound_proxy::set_outbound_proxy_settings,
             commands::config::load_providers,
             commands::config::save_providers,
             commands::config::set_provider_enabled,

@@ -854,11 +854,11 @@
                 <button class="btn-ghost secondary provider-bulk-btn" id="providerSelectVisibleBtn"
  disabled data-action="toggleVisibleProvidersSelection">选择当前</button>
                 <button class="btn-ghost success provider-bulk-btn" id="providerBulkEnableBtn"
- disabled data-action="setSelectedProvidersEnabled" data-args="[true]">启用</button>
+ hidden disabled data-action="setSelectedProvidersEnabled" data-args="[true]">启用</button>
                 <button class="btn-ghost warn provider-bulk-btn" id="providerBulkDisableBtn"
- disabled data-action="setSelectedProvidersEnabled" data-args="[false]">禁用</button>
+ hidden disabled data-action="setSelectedProvidersEnabled" data-args="[false]">禁用</button>
                 <button class="btn-ghost danger provider-bulk-btn" id="providerBulkDeleteBtn"
- disabled data-action="deleteSelectedProviders">删除</button>
+ hidden disabled data-action="deleteSelectedProviders">删除</button>
               </div>
             </div>
           </div>
@@ -2584,11 +2584,13 @@
               style="padding:0;flex:1;overflow:hidden;display:flex;flex-direction:column;">
               <div class="proxy-enhancement-layout">
                 <aside class="proxy-enhancement-sidebar">
+                  <div class="proxy-enhancement-group-label">基础能力</div>
                   <button type="button" class="proxy-enhancement-tab active" data-enhancement-panel="vision">第三方图片理解</button>
                   <button type="button" class="proxy-enhancement-tab" data-enhancement-panel="search">联网搜索</button>
                   <button type="button" class="proxy-enhancement-tab" data-enhancement-panel="general">通用设置</button>
                   <button type="button" class="proxy-enhancement-tab" data-enhancement-panel="retry">请求重试</button>
                   <button type="button" class="proxy-enhancement-tab" data-enhancement-panel="failover">故障转移</button>
+                  <div class="proxy-enhancement-group-label is-spaced">高级调优</div>
                   <button type="button" class="proxy-enhancement-tab" data-enhancement-panel="prompt">提示词注入</button>
                   <button type="button" class="proxy-enhancement-tab" data-enhancement-panel="headers">自定义请求头</button>
                   <button type="button" class="proxy-enhancement-tab" data-enhancement-panel="tools">工具过滤</button>
@@ -3021,7 +3023,7 @@
                   添加映射
                 </button>
                 <button class="btn-ghost danger model-map-command-btn" id="modelMapBulkDeleteBtn"
- disabled data-action="batchDeleteSelectedSlots">
+ hidden disabled data-action="batchDeleteSelectedSlots">
                   删除选中
                 </button>
                 <button class="btn-ghost accent platform-model-btn-icon"
@@ -3065,11 +3067,11 @@
                 <button class="btn-ghost secondary provider-bulk-btn" id="modelMapSelectVisibleBtn"
  disabled data-action="toggleVisibleModelMapSelection">选择当前</button>
                 <button class="btn-ghost success provider-bulk-btn" id="modelMapBulkEnableBtn"
- disabled data-action="batchSetSelectedSlotsEnabled" data-args="[true]">启用</button>
+ hidden disabled data-action="batchSetSelectedSlotsEnabled" data-args="[true]">启用</button>
                 <button class="btn-ghost warn provider-bulk-btn" id="modelMapBulkDisableBtn"
- disabled data-action="batchSetSelectedSlotsEnabled" data-args="[false]">停用</button>
+ hidden disabled data-action="batchSetSelectedSlotsEnabled" data-args="[false]">停用</button>
                 <button class="btn-ghost accent provider-bulk-btn" id="modelMapBulkVisionBtn"
- disabled data-action="batchSetSelectedSlotsThirdPartyVision" data-args="[true]">启用第三方图片</button>
+ hidden disabled data-action="batchSetSelectedSlotsThirdPartyVision" data-args="[true]">启用第三方图片</button>
               </div>
             </div>
           </div>
@@ -3106,7 +3108,7 @@
                 <col class="model-col-origin">
                 <col class="model-col-target">
                 <col class="model-col-action">
-                <col class="model-col-vision">
+                <col class="model-col-vision" data-vision-col>
                 <col class="model-col-toggle">
               </colgroup>
               <thead>
@@ -3135,7 +3137,7 @@
                   <th>原模型名</th>
                   <th>目标（供应商/模型）</th>
                   <th>操作</th>
-                  <th>
+                  <th data-vision-col>
                     <span class="model-map-display-head">
                       <span>图片理解</span>
                       <button class="btn-ghost accent model-map-settings-btn"
@@ -3598,12 +3600,6 @@
                       <strong id="extension-cpa-progress-percent">0%</strong>
                     </div>
                   </div>
-                  <div class="extension-tags">
-                    <span>兼容 OpenAI 接口</span>
-                    <span>请求统计</span>
-                    <span>插件市场</span>
-                    <span>账号巡检</span>
-                  </div>
                   <div class="extension-actions">
                     <button type="button" class="btn-primary" id="extension-cpa-primary-action">一键部署</button>
                     <div class="extension-secondary-actions" id="extension-cpa-secondary-actions"></div>
@@ -4046,13 +4042,13 @@
                     <button class="btn-ghost secondary provider-bulk-btn" id="proxyRoutesSelectVisibleBtn"
  disabled data-action="toggleVisibleProxyRouteSelection">选择当前</button>
                     <button class="btn-ghost success provider-bulk-btn" id="proxyRoutesBulkEnableBtn"
- disabled data-action="batchSetSelectedProxyRoutesEnabled" data-args="[true]">启用</button>
+ hidden disabled data-action="batchSetSelectedProxyRoutesEnabled" data-args="[true]">启用</button>
                     <button class="btn-ghost warn provider-bulk-btn" id="proxyRoutesBulkDisableBtn"
- disabled data-action="batchSetSelectedProxyRoutesEnabled" data-args="[false]">停用</button>
+ hidden disabled data-action="batchSetSelectedProxyRoutesEnabled" data-args="[false]">停用</button>
                     <button class="btn-ghost accent provider-bulk-btn" id="proxyRoutesBulkVisionBtn"
- disabled data-action="batchSetSelectedProxyRoutesThirdPartyVision" data-args="[true]">启用第三方图片</button>
+ hidden disabled data-action="batchSetSelectedProxyRoutesThirdPartyVision" data-args="[true]">启用第三方图片</button>
                     <button class="btn-ghost danger provider-bulk-btn proxy-routes-delete-selected" id="proxyRoutesDeleteSelectedBtn"
- disabled data-action="deleteSelectedProxyRoutes">
+ hidden disabled data-action="deleteSelectedProxyRoutes">
                       <span class="proxy-routes-delete-label">删除选中</span>
                     </button>
                     <button class="btn-ghost accent proxy-route-icon-btn" title="刷新"
@@ -4074,7 +4070,7 @@
                       <col class="proxy-route-col-upstream">
                       <col class="proxy-route-col-capabilities">
                       <col class="proxy-route-col-actions">
-                      <col class="proxy-route-col-vision">
+                      <col class="proxy-route-col-vision" data-vision-col>
                       <col class="proxy-route-col-enabled">
                     </colgroup>
                     <thead>
@@ -4103,7 +4099,7 @@
                         <th>主上游目标与备份</th>
                         <th>能力</th>
                         <th>操作</th>
-                        <th>
+                        <th data-vision-col>
                           <span class="model-map-display-head">
                             <span>图片理解</span>
                             <button class="btn-ghost accent model-map-settings-btn"
@@ -4536,9 +4532,9 @@
               </div>
             </div>
 
-            <div class="model-map-bulk-row" style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
-              <div style="display:flex;align-items:center;gap:10px;flex:1;min-width:0;">
-                <label class="model-map-search" style="max-width:340px;width:100%;">
+            <div class="model-map-bulk-row">
+              <div class="model-map-search-group">
+                <label class="model-map-search">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
                     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <circle cx="11" cy="11" r="8"></circle>
@@ -4548,12 +4544,12 @@
                 </label>
                 <span class="model-map-count-pill" id="cursor-model-count">共 0 个</span>
               </div>
-              <div class="model-map-bulk-actions" style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+              <div class="model-map-bulk-actions">
                 <button class="btn-ghost secondary provider-bulk-btn" id="cursor-bulk-select-visible-btn" data-action="cursorToggleSelectAllVisible">选择当前</button>
-                <button class="btn-ghost success provider-bulk-btn" id="cursor-bulk-enable-btn" disabled data-action="cursorBulkEnableAction">启用</button>
-                <button class="btn-ghost warn provider-bulk-btn" id="cursor-bulk-disable-btn" disabled data-action="cursorBulkDisableAction">停用</button>
-                <button class="btn-ghost accent provider-bulk-btn" id="cursor-bulk-vision-btn" disabled data-action="cursorBulkThirdPartyVisionAction">启用第三方图片</button>
-                <button class="btn-ghost danger provider-bulk-btn" id="cursor-bulk-remove-btn" disabled data-action="cursorBulkRemoveAction">从 Cursor 移除</button>
+                <button class="btn-ghost success provider-bulk-btn" id="cursor-bulk-enable-btn" hidden disabled data-action="cursorBulkEnableAction">启用</button>
+                <button class="btn-ghost warn provider-bulk-btn" id="cursor-bulk-disable-btn" hidden disabled data-action="cursorBulkDisableAction">停用</button>
+                <button class="btn-ghost accent provider-bulk-btn" id="cursor-bulk-vision-btn" hidden disabled data-action="cursorBulkThirdPartyVisionAction">启用第三方图片</button>
+                <button class="btn-ghost danger provider-bulk-btn" id="cursor-bulk-remove-btn" hidden disabled data-action="cursorBulkRemoveAction">从 Cursor 移除</button>
               </div>
             </div>
           </div>
@@ -4592,7 +4588,7 @@
                 <col style="width: 18%;">
                 <col style="width: 20%;">
                 <col style="width: 88px;">
-                <col style="width: 130px;">
+                <col data-vision-col style="width: 130px;">
                 <col style="width: 72px;">
               </colgroup>
               <thead>
@@ -4617,7 +4613,7 @@
                     </span>
                   </th>
                   <th style="text-align: center;">操作</th>
-                  <th style="text-align: center;">
+                  <th data-vision-col style="text-align: center;">
                     <span class="model-map-display-head" style="display:inline-flex;align-items:center;justify-content:center;gap:4px;">
                       <span>图片理解</span>
                       <button class="btn-ghost accent model-map-settings-btn" title="配置图片理解模型" aria-label="配置图片理解模型" data-action="navigateToProxyEnhancement">
@@ -6669,9 +6665,9 @@
               </div>
             </div>
 
-            <div class="model-map-bulk-row" style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
-              <div style="display:flex;align-items:center;gap:10px;flex:1;min-width:0;">
-                <label class="model-map-search" style="max-width:340px;width:100%;">
+            <div class="model-map-bulk-row">
+              <div class="model-map-search-group">
+                <label class="model-map-search">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
                     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <circle cx="11" cy="11" r="8"></circle>
@@ -6681,12 +6677,12 @@
                 </label>
                 <span class="model-map-count-pill" id="antigravity-model-count">共 0 个</span>
               </div>
-              <div class="model-map-bulk-actions" style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+              <div class="model-map-bulk-actions">
                 <button class="btn-ghost secondary provider-bulk-btn" id="antigravity-bulk-select-visible-btn" data-action="antigravityToggleSelectAllVisible">选择当前</button>
-                <button class="btn-ghost success provider-bulk-btn" id="antigravity-bulk-enable-btn" disabled data-action="antigravityBulkEnableAction">启用</button>
-                <button class="btn-ghost warn provider-bulk-btn" id="antigravity-bulk-disable-btn" disabled data-action="antigravityBulkDisableAction">停用</button>
-                <button class="btn-ghost accent provider-bulk-btn" id="antigravity-bulk-vision-btn" disabled data-action="antigravityBulkThirdPartyVisionAction">启用第三方图片</button>
-                <button class="btn-ghost danger provider-bulk-btn" id="antigravity-bulk-remove-btn" disabled data-action="antigravityBulkRemoveAction">从 Antigravity 移除</button>
+                <button class="btn-ghost success provider-bulk-btn" id="antigravity-bulk-enable-btn" hidden disabled data-action="antigravityBulkEnableAction">启用</button>
+                <button class="btn-ghost warn provider-bulk-btn" id="antigravity-bulk-disable-btn" hidden disabled data-action="antigravityBulkDisableAction">停用</button>
+                <button class="btn-ghost accent provider-bulk-btn" id="antigravity-bulk-vision-btn" hidden disabled data-action="antigravityBulkThirdPartyVisionAction">启用第三方图片</button>
+                <button class="btn-ghost danger provider-bulk-btn" id="antigravity-bulk-remove-btn" hidden disabled data-action="antigravityBulkRemoveAction">从 Antigravity 移除</button>
               </div>
             </div>
           </div>
@@ -6729,7 +6725,7 @@
                 <col style="width: 16%;">
                 <col style="width: 12%;">
                 <col style="width: 86px;">
-                <col style="width: 130px;">
+                <col data-vision-col style="width: 130px;">
                 <col style="width: 70px;">
               </colgroup>
               <thead>
@@ -6745,7 +6741,7 @@
                   <th>所属供应商</th>
                   <th>上游协议</th>
                   <th style="text-align: center;">操作</th>
-                  <th style="text-align: center;">
+                  <th data-vision-col style="text-align: center;">
                     <span class="model-map-display-head" style="display:inline-flex;align-items:center;justify-content:center;gap:4px;">
                       <span>图片理解</span>
                       <button class="btn-ghost accent model-map-settings-btn" title="配置图片理解模型" aria-label="配置图片理解模型" data-action="navigateToProxyEnhancement">
@@ -6972,11 +6968,14 @@
                   </svg>
                 </div>
                 <div class="antigravity-enhance-head-copy">
-                  <div class="modal-title antigravity-enhance-title" id="antigravityEnhanceModalTitle">Antigravity 增强插件</div>
-                  <p class="antigravity-enhance-subtitle" id="antigravityEnhanceModalSubtitle">点击「GitHub 详情」可弹出查看仓库说明；互斥扩展切换时自动卸载旧款。</p>
+                  <div class="modal-title antigravity-enhance-title" id="antigravityEnhanceModalTitle">Antigravity 增强插件 <span class="enhance-host-tag" id="antigravityEnhanceHostTag" hidden></span></div>
+                  <p class="antigravity-enhance-subtitle" id="antigravityEnhanceModalSubtitle">可选扩展与界面汉化；修改前自动备份，可随时还原。</p>
                 </div>
               </div>
               <div class="antigravity-enhance-head-right">
+                <button type="button" class="btn-ghost secondary antigravity-enhance-head-btn" id="antigravityEnhanceCheckAllBtn" data-action="checkAllAntigravityEnhanceUpdates" data-arg="antigravity">检查更新</button>
+                <button type="button" class="btn-ghost secondary antigravity-enhance-head-btn" id="antigravityEnhanceRefreshBtn" data-action="refreshAntigravityEnhance" data-arg="antigravity">刷新</button>
+                <button type="button" class="btn-ghost secondary antigravity-enhance-head-btn" id="antigravityEnhanceLogToggleBtn" data-action="toggleAntigravityEnhanceLog" data-arg="antigravity" title="查看执行日志" aria-expanded="false">日志</button>
                 <button type="button" class="antigravity-enhance-close" data-action="closeAntigravityEnhanceModal" aria-label="关闭">
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <line x1="18" y1="6" x2="6" y2="18"/>
@@ -6989,7 +6988,7 @@
               <div class="antigravity-enhance-scroll" id="antigravityEnhanceListView">
                 <div id="antigravityEnhanceList" class="antigravity-enhance-list"></div>
               </div>
-              <div class="antigravity-enhance-log-drawer" id="antigravityEnhanceLogDrawer">
+              <div class="antigravity-enhance-log-drawer" id="antigravityEnhanceLogDrawer" hidden>
                 <div class="antigravity-enhance-log-bar">
                   <button type="button" class="antigravity-enhance-log-toggle" data-action="toggleAntigravityEnhanceLog" data-arg="antigravity" aria-expanded="false">
                     <svg class="enhance-log-chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -7001,14 +7000,6 @@
                   <button type="button" class="antigravity-enhance-log-clear" data-action="clearAntigravityEnhanceLog" data-arg="antigravity">清空</button>
                 </div>
                 <pre id="antigravityEnhanceLog" class="antigravity-enhance-log" hidden></pre>
-              </div>
-            </div>
-            <div class="modal-footer antigravity-enhance-foot">
-              <span class="antigravity-enhance-foot-note">操作均会保留备份并校验，支持随时一键还原。</span>
-              <div class="antigravity-enhance-foot-actions">
-                <button type="button" class="btn-ghost" id="antigravityEnhanceCheckAllBtn" data-action="checkAllAntigravityEnhanceUpdates" data-arg="antigravity" data-pass-this>检查更新</button>
-                <button type="button" class="btn-ghost" id="antigravityEnhanceRefreshBtn" data-action="refreshAntigravityEnhance" data-arg="antigravity" data-pass-this>刷新状态</button>
-                <button type="button" class="btn-ghost secondary" data-action="closeAntigravityEnhanceModal">关闭</button>
               </div>
             </div>
           </div>
@@ -7025,11 +7016,14 @@
                   </svg>
                 </div>
                 <div class="antigravity-enhance-head-copy">
-                  <div class="modal-title antigravity-enhance-title" id="antigravityIdeEnhanceModalTitle">Antigravity IDE 增强插件</div>
-                  <p class="antigravity-enhance-subtitle" id="antigravityIdeEnhanceModalSubtitle">统一管理 Antigravity IDE 主界面汉化与内嵌设置页运行期注入，改写前自动快照备份。</p>
+                  <div class="modal-title antigravity-enhance-title" id="antigravityIdeEnhanceModalTitle">Antigravity IDE 增强插件 <span class="enhance-host-tag" id="antigravityIdeEnhanceHostTag" hidden></span></div>
+                  <p class="antigravity-enhance-subtitle" id="antigravityIdeEnhanceModalSubtitle">Antigravity IDE 界面汉化与运行期注入；改写前自动备份。</p>
                 </div>
               </div>
               <div class="antigravity-enhance-head-right">
+                <button type="button" class="btn-ghost secondary antigravity-enhance-head-btn" id="antigravityIdeEnhanceCheckAllBtn" data-action="checkAllAntigravityEnhanceUpdates" data-arg="antigravity-ide" data-pass-this>检查更新</button>
+                <button type="button" class="btn-ghost secondary antigravity-enhance-head-btn" id="antigravityIdeEnhanceRefreshBtn" data-action="refreshAntigravityEnhance" data-arg="antigravity-ide" data-pass-this>刷新</button>
+                <button type="button" class="btn-ghost secondary antigravity-enhance-head-btn antigravity-enhance-head-log-btn" id="antigravityIdeEnhanceLogToggleBtn" data-action="toggleAntigravityEnhanceLog" data-arg="antigravity-ide" title="查看执行日志" aria-expanded="false">日志</button>
                 <button type="button" class="antigravity-enhance-close" data-action="closeAntigravityIdeEnhanceModal" aria-label="关闭">
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <line x1="18" y1="6" x2="6" y2="18"/>
@@ -7042,7 +7036,7 @@
               <div class="antigravity-enhance-scroll" id="antigravityIdeEnhanceListView">
                 <div id="antigravityIdeEnhanceList" class="antigravity-enhance-list"></div>
               </div>
-              <div class="antigravity-enhance-log-drawer" id="antigravityIdeEnhanceLogDrawer">
+              <div class="antigravity-enhance-log-drawer" id="antigravityIdeEnhanceLogDrawer" hidden>
                 <div class="antigravity-enhance-log-bar">
                   <button type="button" class="antigravity-enhance-log-toggle" data-action="toggleAntigravityEnhanceLog" data-arg="antigravity-ide" aria-expanded="false">
                     <svg class="enhance-log-chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -7054,14 +7048,6 @@
                   <button type="button" class="antigravity-enhance-log-clear" data-action="clearAntigravityEnhanceLog" data-arg="antigravity-ide">清空</button>
                 </div>
                 <pre id="antigravityIdeEnhanceLog" class="antigravity-enhance-log" hidden></pre>
-              </div>
-            </div>
-            <div class="modal-footer antigravity-enhance-foot">
-              <span class="antigravity-enhance-foot-note">操作均会保留备份并校验，支持随时一键还原。</span>
-              <div class="antigravity-enhance-foot-actions">
-                <button type="button" class="btn-ghost" id="antigravityIdeEnhanceCheckAllBtn" data-action="checkAllAntigravityEnhanceUpdates" data-arg="antigravity-ide" data-pass-this>检查更新</button>
-                <button type="button" class="btn-ghost" id="antigravityIdeEnhanceRefreshBtn" data-action="refreshAntigravityEnhance" data-arg="antigravity-ide" data-pass-this>刷新状态</button>
-                <button type="button" class="btn-ghost secondary" data-action="closeAntigravityIdeEnhanceModal">关闭</button>
               </div>
             </div>
           </div>
@@ -9774,6 +9760,14 @@
             </svg>
             <span>系统提示词</span>
           </button>
+          <button type="button" class="settings-modal-nav-item settings-menu-item" data-settings-panel="network">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10"></circle>
+              <line x1="2" y1="12" x2="22" y2="12"></line>
+              <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
+            </svg>
+            <span>网络代理</span>
+          </button>
           <button type="button" class="settings-modal-nav-item settings-menu-item" data-settings-panel="6">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
@@ -10029,6 +10023,48 @@
               <div class="setting-ctrl">
                 <input class="field-input" style="width:220px;font-size:12px;"
                   data-config-key="SYSTEM_PROMPT_PATH" value="./prompts/system-prompt.md">
+              </div>
+            </div>
+          </div>
+
+          <!-- ═══ 3.5 网络代理 ═══ -->
+          <div class="settings-panel" data-panel-id="network">
+            <div class="setting-row">
+              <div>
+                <div class="setting-label">出站代理方式</div>
+                <div class="setting-desc">统一作用于本地网关、连接测试与 Cursor 接管，本机回环流量自动直连</div>
+              </div>
+              <div class="setting-ctrl">
+                <div class="theme-style-seg theme-style-seg-3" id="outboundProxyModeSeg" role="radiogroup" aria-label="出站代理方式">
+                  <button type="button" class="theme-style-btn is-active" role="radio" aria-checked="true"
+                    data-outbound-proxy-mode="system" data-action="selectOutboundProxyMode" data-arg="system">跟随系统</button>
+                  <button type="button" class="theme-style-btn" role="radio" aria-checked="false"
+                    data-outbound-proxy-mode="custom" data-action="selectOutboundProxyMode" data-arg="custom">自定义</button>
+                  <button type="button" class="theme-style-btn" role="radio" aria-checked="false"
+                    data-outbound-proxy-mode="direct" data-action="selectOutboundProxyMode" data-arg="direct">直连</button>
+                </div>
+              </div>
+            </div>
+            <div class="setting-row" id="outboundProxyCustomRow" hidden>
+              <div>
+                <div class="setting-label">自定义代理地址</div>
+                <div class="setting-desc">支持 http、https、socks5 与 socks5h 协议，可携带认证信息</div>
+              </div>
+              <div class="setting-ctrl">
+                <input class="field-input" id="outboundProxyCustomInput" type="text" style="width:240px;font-size:12px;"
+                  placeholder="http://127.0.0.1:7897" autocomplete="off">
+              </div>
+            </div>
+            <div class="setting-row">
+              <div>
+                <div class="setting-label">当前代理状态</div>
+                <div class="setting-desc" id="outboundProxyStatusText">正在读取系统代理配置</div>
+              </div>
+              <div class="setting-ctrl" style="display:flex;gap:8px;align-items:center;">
+                <button type="button" class="btn-ghost accent" id="outboundProxyRefreshBtn"
+                  data-action="refreshOutboundProxySettings" data-pass-this>重新检测</button>
+                <button type="button" class="btn-primary" id="outboundProxySaveBtn"
+                  data-action="saveOutboundProxySettings" data-pass-this>保存代理</button>
               </div>
             </div>
           </div>

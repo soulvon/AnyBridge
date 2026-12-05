@@ -1408,6 +1408,73 @@
       },
       "regression_test": "src-tauri/src/commands/extensions/tests.rs::download_from_url_rejects_html_and_truncated_zip_without_eocd",
       "severity": "high"
+    },
+    {
+      "id": "cursor-core-loopback-gateway-must-bypass-proxy",
+      "title": "cursor-core 访问本机 AnyBridge 网关与管理端口必须强制 no_proxy，严禁被 VPN 系统代理劫持",
+      "symptom": "用户开启 VPN 系统代理（Windows 注册表 ProxyOverride 含 127.* 与 <local>）后用 Cursor BYOK 报错连不上供应商。实证根因：hyper-util 0.1.20 读 ProxyOverride 不认 127.* 和 <local>，cursor-core 默认 provider_client 未对回环豁免，导致发往 http://127.0.0.1:7450/v1/responses 的本机网关请求被劫持送进 VPN 代理服务器",
+      "lesson": "① cursor-core/src/network.rs 通过 provider_client_for 按目标 URL 分流，回环目标一律走独立 .no_proxy() 的 local_provider 客户端，严禁 ProviderRouter 直调无 URL 感知的 provider_client；② src-tauri 访问本机 127.0.0.1 的 core_request / sidecar_* / get_stats 一律加 .no_proxy()；③ 读写 Windows ProxyOverride 必须经 merge_no_proxy 规范化并强制合并 localhost,127.0.0.0/8,::1",
+      "check": {
+        "type": "source_contains",
+        "file": "cursor-core/src/network.rs",
+        "must_contain": "pub async fn provider_client_for("
+      },
+      "check_not": {
+        "type": "source_not_regex",
+        "file": "cursor-core/src/provider/router.rs",
+        "must_not_match": "clients\\.provider_client\\(request_timeout\\)"
+      },
+      "regression_test": "cursor-core/src/network/tests.rs::provider_client_for_loopback_gateway_always_bypasses_configured_proxy",
+      "severity": "critical"
+    },
+    {
+      "id": "outbound-proxy-socks5-and-loopback-bypass",
+      "title": "sidecar 与 Rust 出站代理必须原生支持 SOCKS5/认证/回环绕过，严禁把 socks= 强拼成 http://",
+      "symptom": "用户使用 SOCKS5 代理、带认证代理、PAC 模式或局部 VPN 访问需翻墙供应商时全部失败：sidecar parseProxyServer 把 socks=127.0.0.1:1080 强拼成 http:// 并对 SOCKS 端口发 HTTP CONNECT；http:// 上游完全不走代理；probeProxyHealth 单栈探测误降级直连；src-tauri reqwest 未开 socks feature 且无全局自定义代理入口",
+      "lesson": "① sidecar/lib/proxy-agents.js 与 src-tauri/src/commands/outbound_proxy.rs 统一把 socks= 解析为 socks5h://，原生支持 HTTP/HTTPS/SOCKS5/SOCKS5h、Basic Auth 与 RFC 1929 认证、http:// 转发与回环/ProxyOverride 绕过；② src-tauri 启用 reqwest socks 特性并统一收口全局出站代理（跟随系统 / 自定义 / 直连）到 byok-config.json，三端（sidecar 热读 + src-tauri + cursor-core 同步）共源；③ 仅 system 模式允许死端口降级直连，custom 模式保持 fail-closed",
+      "check": {
+        "type": "source_contains",
+        "file": "sidecar/lib/proxy-agents.js",
+        "must_contain": "export function connectSocks5Tunnel("
+      },
+      "check_not": {
+        "type": "source_not_regex",
+        "file": "sidecar/system-proxy.js",
+        "must_not_match": "const proxy = picked\\.includes\\('='\\)"
+      },
+      "regression_test": "sidecar/system-proxy.test.js::SOCKS5 proxy with username/password auth tunnels HTTP traffic via remote domain resolution",
+      "severity": "high"
+    },
+    {
+      "id": "cursor-core-dynamic-system-proxy-watch-and-control-paths",
+      "title": "cursor-core 必须周期监听系统代理变更并收口控制面路径，避免后开 VPN 不生效或 hudsucker 裸直连 502",
+      "symptom": "先启动 Cursor 接入再开启/切换 VPN，cursor-core 缓存的 reqwest::Client 永不刷新；同时 Cursor 控制面请求（SubmitLogs / GetTeamAdminSettingsOrNotInTeam / ServerTime 等）未进白名单由 hudsucker 裸直连公网，在非 TUN 系统代理 VPN 下直接 502",
+      "lesson": "对齐 haxsd-byok v1.9.0：① App::serve_on 启动 watch_system_proxy 5 秒轮询环境变量与 Windows 注册表代理指纹，变化自动清兜底并重建客户端；② api/cursor/proxy.rs 经 OutboundClient::cursor 在连接失败时触发 rebuild_after 与 5 分钟系统代理兜底；③ 将 8 条 Cursor 控制面路径纳入 local_app/proxy.rs::is_local_path 改走代理客户端转发",
+      "check": {
+        "type": "source_contains",
+        "file": "cursor-core/src/network.rs",
+        "must_contain": "pub async fn watch_system_proxy("
+      },
+      "regression_test": "cursor-core/src/network/tests.rs::system_proxy_change_drops_cached_clients_automatically",
+      "severity": "high"
+    },
+    {
+      "id": "cursor-add-models-must-disambiguate-route-id-and-validate-write",
+      "title": "Cursor 添加跨供应商同名模型必须避让 route.id、对齐 exposedModelId 并经强校验落盘",
+      "symptom": "proxy-routes.json 已有其他供应商占用同名模型 ID（如 Google Vertex 的 gemini-4-hydrogen）时，从 Cursor 添加页添加另一供应商（如 CPA）同名模型，cursor_add_models 直接拿裸 model_id 新建 ProxyRoute 且绕过 validate_routes 裸调 write_routes 落盘，写出两条重复 ID 导致 proxy-routes.json 全面自锁；cursor_list_provider_models 吞错误报未添加，且仅改 route.id 不同步 exposedModelId 会令 cursor-core 转发本地网关串台或 404",
+      "lesson": "① proxy_routes::allocate_unique_route_id 与前端 rename-modal.js 对齐，冲突时自动避让为 {model}({provider}) 并递增序号兜底；② cursor_add_models 经 store_io::update_proxy_routes 事务落盘，将 binding.exposed_model_id 对齐最终 route.id 且确保复用路由暴露 openai 格式；③ write_routes_to_unlocked 强制 validate_routes 门控物理杜绝重复 ID 写盘；④ salvage_routes_with_providers 对不同上游目标的同名冲突保留原 uid 并无损改名，repair_proxy_routes 同步更新 cursor-models.json 的 exposedModelId",
+      "check": {
+        "type": "source_contains",
+        "file": "src-tauri/src/commands/cursor_models/commands.rs",
+        "must_contain": "allocate_unique_route_id("
+      },
+      "check_not": {
+        "type": "source_not_regex",
+        "file": "src-tauri/src/commands/cursor_models/commands.rs",
+        "must_not_match": "write_routes\\(&routes\\)"
+      },
+      "regression_test": "src-tauri/src/commands/cursor_models/tests.rs::cursor_add_models_disambiguates_colliding_route_id_and_aligns_exposed_id",
+      "severity": "high"
     }
   ]
 }

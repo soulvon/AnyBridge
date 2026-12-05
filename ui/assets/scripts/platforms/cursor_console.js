@@ -195,13 +195,18 @@ function cursorRenderTableRows() {
   if (empty) empty.style.display = 'none';
   if (table) table.style.display = 'table';
 
+  const allItems = Array.isArray(globalThis._cursorModelsList) ? globalThis._cursorModelsList : [];
+  const hasVisionModels = (modelMapStore?.visionModels?.imageModels?.length || 0) > 0;
+  const showVisionCol = hasVisionModels || allItems.some(item => item.useThirdPartyVision === true);
+  if (table) table.classList.toggle('is-vision-col-hidden', !showVisionCol);
+
   const list = cursorGetFilteredList();
   const kw = (globalThis._cursorSearchKeyword || '').trim();
 
   if (list.length === 0) {
     tbody.innerHTML = `
       <tr>
-        <td colspan="7" style="text-align: center; color: var(--text-muted); padding: 36px 0;">
+        <td colspan="${showVisionCol ? 7 : 6}" style="text-align: center; color: var(--text-muted); padding: 36px 0;">
           未找到匹配「${cursorEsc(kw)}」的 Cursor 模型
         </td>
       </tr>
@@ -209,7 +214,6 @@ function cursorRenderTableRows() {
     return;
   }
 
-  const hasVisionModels = (modelMapStore?.visionModels?.imageModels?.length || 0) > 0;
   let html = '';
   list.forEach(item => {
     const isChecked = globalThis._cursorSelectedSet.has(item.id);
@@ -265,7 +269,7 @@ function cursorRenderTableRows() {
             </button>
           </div>
         </td>
-        <td class="model-map-toggle-cell">
+        <td data-vision-col class="model-map-toggle-cell">
           <label class="toggle-switch" title="${cursorEsc(visionTitle)}">
             <input type="checkbox" ${isVisionEnabled ? 'checked' : ''} onchange="cursorToggleThirdPartyVision('${cursorEsc(item.id)}', this.checked)">
             <span class="toggle-slider"></span>
@@ -399,6 +403,12 @@ function cursorToggleSelectAllVisible() {
 // 更新批量操作按钮状态
 function cursorUpdateBulkActionButtons() {
   const hasSelected = globalThis._cursorSelectedSet.size > 0;
+  const allItems = Array.isArray(globalThis._cursorModelsList) ? globalThis._cursorModelsList : [];
+  const showVisionCol = (modelMapStore?.visionModels?.imageModels?.length || 0) > 0
+    || allItems.some(item => item.useThirdPartyVision === true);
+  const table = document.getElementById('cursor-model-table');
+  if (table) table.classList.toggle('is-vision-col-hidden', !showVisionCol);
+
   const enableBtn = document.getElementById('cursor-bulk-enable-btn');
   const disableBtn = document.getElementById('cursor-bulk-disable-btn');
   const visionBtn = document.getElementById('cursor-bulk-vision-btn');
@@ -406,10 +416,10 @@ function cursorUpdateBulkActionButtons() {
   const selectVisibleBtn = document.getElementById('cursor-bulk-select-visible-btn');
   const selectAllCheckbox = document.getElementById('cursorSelectAll');
 
-  if (enableBtn) enableBtn.disabled = !hasSelected;
-  if (disableBtn) disableBtn.disabled = !hasSelected;
-  if (visionBtn) visionBtn.disabled = !hasSelected;
-  if (removeBtn) removeBtn.disabled = !hasSelected;
+  if (enableBtn) { enableBtn.disabled = !hasSelected; enableBtn.hidden = !hasSelected; }
+  if (disableBtn) { disableBtn.disabled = !hasSelected; disableBtn.hidden = !hasSelected; }
+  if (visionBtn) { visionBtn.disabled = !hasSelected; visionBtn.hidden = !hasSelected || !showVisionCol; }
+  if (removeBtn) { removeBtn.disabled = !hasSelected; removeBtn.hidden = !hasSelected; }
 
   const list = cursorGetFilteredList();
   if (selectVisibleBtn) {

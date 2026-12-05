@@ -259,11 +259,32 @@
       'agEnhance.detailAttachmentCard': '在浏览器查看 GitHub 附件演示',
       'agEnhance.detailZoomHint': '点击放大预览',
       'agEnhance.logReady': '准备就绪',
+      'agEnhance.detailBtn': '详情',
+      'agEnhance.hostTagPrefix': '适用 ',
+      'agEnhance.installConflictInlinePrefix': '切换安装将自动替换 ',
+      'agEnhance.reinstallShort': '重装',
+      'agEnhance.logToggleTitle': '查看执行日志',
       'agEnhance.conflictCompactOverlapSuffix': ' 功能重叠，可并存',
       'agEnhance.conflictCompactMultiHint': '存在多项功能重叠，点击查看详情或安装时可查看完整共存建议',
       'actions.handlerFailedPrefix': '操作执行失败: ',
       'actions.handlerFailedTitle': '操作失败',
-      'actions.unknownError': '未知错误'
+      'actions.unknownError': '未知错误',
+      'outboundProxy.statusDirect': '已设为直连模式，所有上游请求绕过系统代理',
+      'outboundProxy.statusCustomPrefix': '将通过自定义代理出站：',
+      'outboundProxy.statusCustomEmpty': '请填写本地或局域网代理地址，例如 http://127.0.0.1:7897 或 socks5://127.0.0.1:10808',
+      'outboundProxy.statusSystemDetectedPrefix': '已检测到系统代理：',
+      'outboundProxy.statusSystemMissing': '未检测到系统代理；如 VPN 使用 PAC 或局部模式，请切换自定义并填写本地端口',
+      'outboundProxy.detecting': '正在检测系统代理',
+      'outboundProxy.detectingShort': '检测中',
+      'outboundProxy.savingShort': '保存中',
+      'outboundProxy.loadFailedPrefix': '读取代理状态失败：',
+      'outboundProxy.bridgeMissing': '当前环境缺少桌面桥接，无法保存代理设置。',
+      'outboundProxy.saveFailedTitle': '保存代理失败',
+      'outboundProxy.savedToast': '出站代理设置已保存并立即生效',
+      'cursorAdd.routeAutoRepairedLogPrefix': '内置模型列表配置已自动修复：',
+      'cursorAdd.routeAutoRepairedToast': '检测到历史路由冲突，已自动无损修复',
+      'cursorAdd.loadFailedPrefix': '加载供应商模型列表失败: ',
+      'cursorAdd.loadFailedTitle': '加载异常'
     }
   };
 })();

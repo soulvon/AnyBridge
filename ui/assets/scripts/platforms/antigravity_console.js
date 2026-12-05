@@ -285,13 +285,17 @@ function antigravityRenderTableRows() {
   if (empty) empty.style.display = 'none';
   if (table) table.style.display = 'table';
 
+  const hasVisionModels = (modelMapStore?.visionModels?.imageModels?.length || 0) > 0;
+  const showVisionCol = hasVisionModels || configs.some(c => c.useThirdPartyVision === true);
+  if (table) table.classList.toggle('is-vision-col-hidden', !showVisionCol);
+
   const list = antigravityGetFilteredList();
   const kw = (_antigravitySearchKeyword || '').trim();
 
   if (list.length === 0) {
     tbody.innerHTML = `
       <tr>
-        <td colspan="8" style="text-align: center; color: var(--text-muted); padding: 36px 0;">
+        <td colspan="${showVisionCol ? 8 : 7}" style="text-align: center; color: var(--text-muted); padding: 36px 0;">
           未找到匹配「${platformEsc(kw)}」的 Antigravity 模型
         </td>
       </tr>
@@ -299,7 +303,6 @@ function antigravityRenderTableRows() {
     return;
   }
 
-  const hasVisionModels = (modelMapStore?.visionModels?.imageModels?.length || 0) > 0;
   let html = '';
   list.forEach(item => {
     const view = typeof resolveAntigravityConfigView === 'function' ? resolveAntigravityConfigView(item) : item;
@@ -356,7 +359,7 @@ function antigravityRenderTableRows() {
             </button>
           </div>
         </td>
-        <td class="model-map-toggle-cell">
+        <td data-vision-col class="model-map-toggle-cell">
           <label class="toggle-switch" title="${platformEsc(visionTitle)}">
             <input type="checkbox" ${isVisionEnabled ? 'checked' : ''} onchange="antigravityToggleThirdPartyVision('${platformEsc(item.id)}', this.checked)">
             <span class="toggle-slider"></span>

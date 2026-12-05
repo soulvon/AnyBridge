@@ -275,7 +275,7 @@ function resolveEnhanceDetailContext(appId, cardId) {
       versionText: ver,
       introItems: [et('agEnhance.locIntro1'), et('agEnhance.locIntro2'), et('agEnhance.locIntro3Ide')],
       conflictHtml: '',
-      actionsHtml: buildLocalizationActionsHtml(installed, localized)
+      actionsHtml: buildLocalizationActionsHtml(installed, localized, true)
     };
   }
   const item = (state.items || []).find((x) => x.id === cardId);
@@ -295,7 +295,7 @@ function resolveEnhanceDetailContext(appId, cardId) {
     versionText: item?.version ? `v${item.version}` : '',
     introItems: (catalog.introKeys || []).map((k) => et(k)),
     conflictHtml: item ? buildEnhanceConflictCalloutsHtml(state.items, item, et, 'full') : '',
-    actionsHtml: item ? buildItemActionsHtml(item) : ''
+    actionsHtml: item ? buildItemActionsHtml(item, true) : ''
   };
 }
 

@@ -13,7 +13,25 @@ async function initCursorAddPage() {
     globalThis._cursorProviderModels = Array.isArray(raw) ? raw : [];
   } catch (e) {
     console.error('[cursor-add] list provider models failed:', e);
-    globalThis._cursorProviderModels = [];
+    // 历史路由文件存在重复 ID 等损坏时，先自动触发无损修复再重试一次，避免静默显示空列表或误判未添加
+    const _t = (k) => (typeof window?.t === 'function' ? window.t(k) : k);
+    try {
+      const report = await invoke('repair_proxy_routes');
+      if (typeof addLog === 'function') {
+        addLog('warn', `${_t('cursorAdd.routeAutoRepairedLogPrefix')}${report?.message || ''}`);
+      }
+      const retried = await invoke('cursor_list_provider_models') || [];
+      globalThis._cursorProviderModels = Array.isArray(retried) ? retried : [];
+      if (typeof showBottomToast === 'function') {
+        showBottomToast(_t('cursorAdd.routeAutoRepairedToast'), 'warn');
+      }
+    } catch (repairErr) {
+      console.error('[cursor-add] repair & retry failed:', repairErr);
+      globalThis._cursorProviderModels = [];
+      if (typeof showCustomAlert === 'function') {
+        showCustomAlert(`${_t('cursorAdd.loadFailedPrefix')}${e}`, _t('cursorAdd.loadFailedTitle'), 'error');
+      }
+    }
   }
 
   // 注入 AnyBridge 内置供应商到列表首位

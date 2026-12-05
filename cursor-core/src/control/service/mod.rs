@@ -505,7 +505,7 @@ impl ControlService {
             crate::network::reject_self_proxy(&settings.address, local_proxy_port)?;
         }
         let settings = self.store.set_proxy_settings(settings).await?;
-        self.clients.invalidate().await;
+        self.clients.settings_saved().await;
         Ok(settings)
     }
 

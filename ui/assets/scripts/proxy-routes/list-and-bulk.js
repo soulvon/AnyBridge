@@ -98,9 +98,14 @@ function visibleProxyRouteIds() {
 function syncProxyRouteSelectionState() {
   pruneProxyRouteSelection();
   const selected = proxyRouteSelectedIds.size;
+  const showVisionCol = (modelMapStore?.visionModels?.imageModels?.length || 0) > 0
+    || (proxyRoutesStore.routes || []).some(r => r.enhancement?.thirdPartyVision === true);
+  const tableEl = document.querySelector('.proxy-routes-table');
+  if (tableEl) tableEl.classList.toggle('is-vision-col-hidden', !showVisionCol);
   const deleteBtn = document.getElementById('proxyRoutesDeleteSelectedBtn');
   if (deleteBtn) {
     deleteBtn.disabled = selected === 0;
+    deleteBtn.hidden = selected === 0;
     const label = deleteBtn.querySelector('.proxy-routes-delete-label');
     if (label) label.textContent = selected ? `删除选中 (${selected})` : '删除选中';
   }
@@ -121,11 +126,11 @@ function syncProxyRouteSelectionState() {
     selectVisibleBtn.textContent = allSelected ? '取消选择' : '选择当前';
   }
   const enableBtn = document.getElementById('proxyRoutesBulkEnableBtn');
-  if (enableBtn) enableBtn.disabled = !hasSelection;
+  if (enableBtn) { enableBtn.disabled = !hasSelection; enableBtn.hidden = !hasSelection; }
   const disableBtn = document.getElementById('proxyRoutesBulkDisableBtn');
-  if (disableBtn) disableBtn.disabled = !hasSelection;
+  if (disableBtn) { disableBtn.disabled = !hasSelection; disableBtn.hidden = !hasSelection; }
   const visionBtn = document.getElementById('proxyRoutesBulkVisionBtn');
-  if (visionBtn) visionBtn.disabled = !hasSelection;
+  if (visionBtn) { visionBtn.disabled = !hasSelection; visionBtn.hidden = !hasSelection || !showVisionCol; }
   // 计数
   const countPill = document.getElementById('proxyRoutesBulkCount');
   if (countPill) {
@@ -266,11 +271,15 @@ function renderProxyRoutes() {
   setText('proxy-page-route-total', String(proxyRoutesStore.routes.length));
   setText('proxy-page-route-enabled', String(enabledCount));
   if (card) card.classList.toggle('is-empty-store', proxyRoutesStore.routes.length === 0);
+  const showVisionCol = (modelMapStore?.visionModels?.imageModels?.length || 0) > 0
+    || proxyRoutesStore.routes.some(r => r.enhancement?.thirdPartyVision === true);
+  const tableEl = document.querySelector('.proxy-routes-table');
+  if (tableEl) tableEl.classList.toggle('is-vision-col-hidden', !showVisionCol);
 
   if (!routes.length) {
     if (tableWrap) tableWrap.classList.add('is-empty');
     const isFiltered = proxyRoutesStore.routes.length > 0;
-    body.innerHTML = `<tr class="proxy-routes-empty-row"><td colspan="7">
+    body.innerHTML = `<tr class="proxy-routes-empty-row"><td colspan="${showVisionCol ? 7 : 6}">
       <div class="proxy-routes-empty-state">
         <div class="proxy-routes-empty-icon">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
@@ -330,7 +339,7 @@ function renderProxyRoutes() {
             </button>
           </div>
         </td>
-        <td class="proxy-route-toggle-cell model-map-toggle-cell">
+        <td data-vision-col class="proxy-route-toggle-cell model-map-toggle-cell">
           <label class="toggle-switch" title="${thirdPartyVision ? '已启用第三方图片理解' : '已关闭第三方图片理解'}">
             <input type="checkbox" ${thirdPartyVision ? 'checked' : ''} data-action="toggleProxyRouteThirdPartyVision" data-events="change" data-args="[&quot;${proxyRouteEsc(route.id)}&quot;]" data-pass-checked>
             <span class="toggle-slider"></span>

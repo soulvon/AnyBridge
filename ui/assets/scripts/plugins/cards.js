@@ -124,17 +124,7 @@ function renderInstalledPluginCard(plugin, config = {}) {
     </div>
   `;
 
-  // 5. 特性标签
-  const tags = document.createElement('div');
-  tags.className = 'extension-tags';
-  tags.innerHTML = `
-    <span>兼容 OpenAI 接口</span>
-    <span>本地守护进程</span>
-    <span>多账号池轮询</span>
-    <span>实时健康巡检</span>
-  `;
-
-  // 6. 操作按钮栏（与 CPA 完全对齐：由 getPluginActionConfig 统一生成主按钮 + 次按钮组）
+  // 5. 操作按钮栏（与 CPA 完全对齐：由 getPluginActionConfig 统一生成主按钮 + 次按钮组）
   const actions = document.createElement('div');
   actions.className = 'extension-actions';
 
@@ -260,7 +250,7 @@ function renderInstalledPluginCard(plugin, config = {}) {
   };
   top.querySelector('.extension-top-side')?.appendChild(foldBtn);
 
-  card.append(top, metaGrid, alertEl, progressWrap, tags, actions, creds);
+  card.append(top, metaGrid, alertEl, progressWrap, actions, creds);
   return card;
 }
 

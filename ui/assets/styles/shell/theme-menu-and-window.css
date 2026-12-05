@@ -22,6 +22,9 @@
   background: var(--bg-input);
   border: 1px solid var(--border);
 }
+.theme-style-seg.theme-style-seg-3 {
+  grid-template-columns: repeat(3, minmax(0, auto));
+}
 .theme-style-btn {
   height: 28px;
   padding: 0 10px;
@@ -33,6 +36,7 @@
   font-size: 12px;
   font-weight: 600;
   line-height: 1;
+  white-space: nowrap;
   cursor: pointer;
   transition: all var(--duration-fast) var(--ease);
 }

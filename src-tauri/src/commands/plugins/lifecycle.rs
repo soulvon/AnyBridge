@@ -442,6 +442,7 @@ pub(super) async fn do_health_check(plugin_id: &str, manifest: &PluginManifest, 
         .unwrap_or(200) as u16;
 
     let client = match reqwest::Client::builder()
+        .no_proxy()
         .timeout(std::time::Duration::from_secs(timeout_secs))
         .build()
     {

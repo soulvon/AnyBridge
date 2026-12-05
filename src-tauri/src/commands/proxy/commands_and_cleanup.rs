@@ -303,6 +303,7 @@ pub(super) fn running_sidecar_process_names() -> Vec<String> {
 pub async fn get_stats(state: State<'_, ProxyState>) -> Result<serde_json::Value, String> {
     let port = active_or_configured_ports(state.inner()).api_port;
     let client = reqwest::Client::builder()
+        .no_proxy()
         .timeout(std::time::Duration::from_secs(3))
         .build()
         .map_err(|e| e.to_string())?;

@@ -56,7 +56,7 @@
                   添加映射
                 </button>
                 <button class="btn-ghost danger model-map-command-btn" id="modelMapBulkDeleteBtn"
- disabled data-action="batchDeleteSelectedSlots">
+ hidden disabled data-action="batchDeleteSelectedSlots">
                   删除选中
                 </button>
                 <button class="btn-ghost accent platform-model-btn-icon"
@@ -100,11 +100,11 @@
                 <button class="btn-ghost secondary provider-bulk-btn" id="modelMapSelectVisibleBtn"
  disabled data-action="toggleVisibleModelMapSelection">选择当前</button>
                 <button class="btn-ghost success provider-bulk-btn" id="modelMapBulkEnableBtn"
- disabled data-action="batchSetSelectedSlotsEnabled" data-args="[true]">启用</button>
+ hidden disabled data-action="batchSetSelectedSlotsEnabled" data-args="[true]">启用</button>
                 <button class="btn-ghost warn provider-bulk-btn" id="modelMapBulkDisableBtn"
- disabled data-action="batchSetSelectedSlotsEnabled" data-args="[false]">停用</button>
+ hidden disabled data-action="batchSetSelectedSlotsEnabled" data-args="[false]">停用</button>
                 <button class="btn-ghost accent provider-bulk-btn" id="modelMapBulkVisionBtn"
- disabled data-action="batchSetSelectedSlotsThirdPartyVision" data-args="[true]">启用第三方图片</button>
+ hidden disabled data-action="batchSetSelectedSlotsThirdPartyVision" data-args="[true]">启用第三方图片</button>
               </div>
             </div>
           </div>
@@ -141,7 +141,7 @@
                 <col class="model-col-origin">
                 <col class="model-col-target">
                 <col class="model-col-action">
-                <col class="model-col-vision">
+                <col class="model-col-vision" data-vision-col>
                 <col class="model-col-toggle">
               </colgroup>
               <thead>
@@ -170,7 +170,7 @@
                   <th>原模型名</th>
                   <th>目标（供应商/模型）</th>
                   <th>操作</th>
-                  <th>
+                  <th data-vision-col>
                     <span class="model-map-display-head">
                       <span>图片理解</span>
                       <button class="btn-ghost accent model-map-settings-btn"

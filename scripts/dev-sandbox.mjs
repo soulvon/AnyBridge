@@ -378,6 +378,24 @@ function createInvokeRouter({ sandboxDir, configDir, sidecarHandle, ports }) {
       writeJson(cfgFile('byok-config.json'), cfg);
       return { result: null };
     }
+    if (cmd === 'get_outbound_proxy_settings' || cmd === 'set_outbound_proxy_settings') {
+      const cfg = readCfg();
+      cfg.values = cfg.values || {};
+      if (cmd === 'set_outbound_proxy_settings') {
+        const mode = ['system', 'custom', 'direct'].includes(args.mode) ? args.mode : 'system';
+        const customUrl = String(args.customUrl ?? args.custom_url ?? '').trim();
+        if (mode === 'custom' && !/^(?:https?|socks5h?):\/\/[^/\s]+/i.test(customUrl)) {
+          throw new Error('自定义代理地址无效，仅支持 http://、https://、socks5:// 或 socks5h://');
+        }
+        cfg.values.UPSTREAM_PROXY_MODE = mode;
+        cfg.values.UPSTREAM_PROXY_URL = customUrl;
+        writeJson(cfgFile('byok-config.json'), cfg);
+      }
+      const mode = ['system', 'custom', 'direct'].includes(cfg.values.UPSTREAM_PROXY_MODE) ? cfg.values.UPSTREAM_PROXY_MODE : 'system';
+      const customUrl = String(cfg.values.UPSTREAM_PROXY_URL || '');
+      const systemUrl = 'http://127.0.0.1:7897';
+      return { result: { mode, customUrl, systemUrl, effectiveUrl: mode === 'direct' ? '' : (mode === 'custom' ? customUrl : systemUrl), cursorCoreSynced: true } };
+    }
     if (cmd === 'load_providers') return { result: readProviders() };
     if (cmd === 'save_providers') { writeJson(cfgFile('providers.json'), args.store || readProviders()); return { result: null }; }
     if (cmd === 'set_provider_enabled') {
@@ -616,6 +634,35 @@ function createInvokeRouter({ sandboxDir, configDir, sidecarHandle, ports }) {
       return { result: { localized: Boolean(loc.appApplied), langPackInstalled: true, currentVersion: loc.latestVersion || '1.104.0', cdpApplied: Boolean(loc.cdpApplied) } };
     }
     if (cmd.includes('localization')) return { result: { ok: true, message: '沙箱语言包操作完成', currentVersion: '1.104.0' } };
+    if (['get_antigravity_enhance_status', 'check_antigravity_enhance_update', 'install_antigravity_enhance', 'uninstall_antigravity_enhance'].includes(cmd)) {
+      const themeIds = ['antigravity-codex-theme', 'chuanban-antigravity-theme-patch', 'antigravity-minimal-theme'];
+      const specs = [
+        ['antigravity-context-viewer', 'elviscjn-cjn/antigravity-context-viewer', '0.9.3', '在 Antigravity 顶栏注入实时上下文与 Token 用量看板，内置官方界面汉化切换与配额隔离。'],
+        ['antigravity-usage-monitor', 'yuhuan-dev/antigravity-usage-monitor', '1.4.3', 'Antigravity 原生用量与速率监控插件，零改包零依赖，提供顶栏胶囊与配额监控。'],
+        ['antigravity-codex-theme', 'nkjDSLcvanv/antigravity-codex-theme', '1.5.0', '通过本地 CDP 注入 Codex 纯白/炭灰昼夜双主题、原生设置页与四态用量监控。'],
+        ['chuanban-antigravity-theme-patch', 'Anarcadia/chuanban-antigravity-theme-patch', '1.2.0', '通过本地 CDP 注入莫兰迪与书卷暖纸五段主题、字体排版优化与统计面板。'],
+        ['antigravity-minimal-theme', 'gudaqi/antigravity-minimal-theme', '1.0.2', '集成极简灰白与 Codex 极简模式、左侧精密刻度导航、五宠 Q 版桌宠与 custom.css。'],
+      ];
+      const state = readState();
+      const map = (state.enhanceInstalled = state.enhanceInstalled || { 'antigravity-usage-monitor': { installed: true, version: '1.4.0', latestVersion: '1.4.3', hasUpdate: true }, 'antigravity-codex-theme': { installed: true, version: '1.5.0', latestVersion: '1.5.0', hasUpdate: false } });
+      if (cmd === 'get_antigravity_enhance_status') {
+        return { result: specs.map(([id, repo, dv, description]) => {
+          const st = map[id] || {}, isT = themeIds.includes(id);
+          const conflicts = isT ? themeIds.filter((p) => p !== id).map((peerId) => ({ peerId, level: 'exclusive', reasonCode: 'cdp_theme_daemon', reason: '', active: Boolean(map[peerId]?.installed) })) : (id === 'antigravity-context-viewer' ? themeIds.map((peerId) => ({ peerId, level: 'overlap', reasonCode: 'viewer_with_codex_i18n', reason: '', active: Boolean(map[peerId]?.installed) })) : []);
+          return { id, name: id, description, repo, installed: Boolean(st.installed), version: st.installed ? (st.version || dv) : null, installerVersion: dv, latestVersion: st.latestVersion || dv, hasUpdate: Boolean(st.installed && st.hasUpdate), hostInstalled: true, hostVersion: '2.37.0', compatible: true, conflictsWith: isT ? themeIds.filter((p) => p !== id) : [], conflicts, detail: '' };
+        }) };
+      }
+      const id = String(args.id || ''), st = map[id] || {};
+      if (cmd === 'check_antigravity_enhance_update') return { result: { id, currentVersion: st.version || null, installerVersion: st.latestVersion || '1.0.0', latestVersion: st.latestVersion || '1.0.0', hasUpdate: Boolean(st.hasUpdate) } };
+      if (cmd === 'install_antigravity_enhance') {
+        if (themeIds.includes(id)) themeIds.filter((x) => x !== id).forEach((x) => { map[x] = { installed: false, version: null, latestVersion: map[x]?.latestVersion || '1.0.0', hasUpdate: false }; });
+        map[id] = { installed: true, version: st.latestVersion || '1.0.0', latestVersion: st.latestVersion || '1.0.0', hasUpdate: false };
+      } else map[id] = { ...st, installed: false, version: null, hasUpdate: false };
+      writeState(state);
+      return { result: `沙箱已完成 ${id} 操作` };
+    }
+    if (cmd === 'get_enhance_github_detail') return { result: { repo: String(args.repo || ''), htmlUrl: `https://github.com/${args.repo || ''}`, defaultBranch: 'main', description: '沙箱预览', stars: 629, license: 'MIT', updatedAt: '2026-12-01T00:00:00Z', latestVersion: '1.5.0', readmeFilename: 'README.md', readmeMarkdown: `# ${args.repo || ''}\n\n沙箱详情预览。`, readmeHtml: null, renderedOnline: false, rawBaseUrl: `https://raw.githubusercontent.com/${args.repo || ''}/main/` } };
+    if (cmd === 'get_enhance_github_image') return { result: '' };
     if (cmd === 'sandbox_write_export') {
       const out = path.join(sandboxDir, 'exports', path.basename(String(args.path || 'export.txt')));
       fs.mkdirSync(path.dirname(out), { recursive: true });

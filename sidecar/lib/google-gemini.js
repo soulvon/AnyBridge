@@ -8,7 +8,7 @@ import http from 'node:http';
 import https from 'node:https';
 import os from 'node:os';
 import path from 'node:path';
-import { SHARED_HTTPS_AGENT, httpsAgentFor } from '../system-proxy.js';
+import { SHARED_HTTP_AGENT, SHARED_HTTPS_AGENT, httpAgentFor, httpsAgentFor } from '../system-proxy.js';
 import { GEMINI_SKIP_THOUGHT_SIGNATURE } from './gemini-thought-signature.js';
 import { boundedMapSet, withRetry } from './http-retry.js';
 
@@ -446,7 +446,9 @@ function defaultTokenHttpPost(urlStr, { form, json, headers = {}, signal } = {})
       method: 'POST',
       headers: reqHeaders,
       signal,
-      agent: isHttp ? undefined : httpsAgentFor(SHARED_HTTPS_AGENT),
+      agent: isHttp
+        ? httpAgentFor(SHARED_HTTP_AGENT, parsed.hostname)
+        : httpsAgentFor(SHARED_HTTPS_AGENT, parsed.hostname),
     }, (res) => {
       const chunks = [];
       res.on('data', (c) => chunks.push(c));

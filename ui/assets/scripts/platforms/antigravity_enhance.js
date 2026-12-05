@@ -13,6 +13,7 @@ function createAppEnhanceState() {
     detailLoading: false,
     detailError: '',
     detailSeq: 0,
+    hasLogActivity: false,
     logExpanded: false,
     busy: false,
     loadSeq: 0
@@ -38,6 +39,20 @@ function et(key, params) {
   return typeof t === 'function' ? t(key, params) : key;
 }
 
+function syncEnhanceLogDrawerVisibility(appId) {
+  const id = normalizeEnhanceApp(appId);
+  const state = appState(id);
+  const cfg = appCfg(id);
+  const drawer = document.getElementById(cfg.logDrawerId);
+  const headToggleBtn = cfg.logToggleBtnId ? document.getElementById(cfg.logToggleBtnId) : null;
+  const visible = Boolean(state.hasLogActivity || state.logExpanded);
+  if (drawer) drawer.hidden = !visible;
+  if (headToggleBtn) {
+    headToggleBtn.classList.toggle('is-active', Boolean(state.logExpanded));
+    headToggleBtn.setAttribute('aria-expanded', String(Boolean(state.logExpanded)));
+  }
+}
+
 function setEnhanceLogExpanded(appId, expanded) {
   const id = normalizeEnhanceApp(appId);
   const state = appState(id);
@@ -49,6 +64,7 @@ function setEnhanceLogExpanded(appId, expanded) {
   if (drawer) drawer.classList.toggle('is-open', state.logExpanded);
   if (box) box.hidden = !state.logExpanded;
   if (toggleBtn) toggleBtn.setAttribute('aria-expanded', String(state.logExpanded));
+  syncEnhanceLogDrawerVisibility(id);
 }
 
 function toggleAntigravityEnhanceLog(triggerOrApp = null, appArg = null) {
@@ -58,17 +74,20 @@ function toggleAntigravityEnhanceLog(triggerOrApp = null, appArg = null) {
 
 function appendAntigravityEnhanceLog(text, level = 'info', appId = null) {
   const id = normalizeEnhanceApp(appId);
+  const state = appState(id);
   const cfg = appCfg(id);
   const box = document.getElementById(cfg.logId);
   const preview = document.getElementById(cfg.logPreviewId);
   const [prefixKey, color] = ENHANCE_LOG_META[level] || ENHANCE_LOG_META.info;
   const time = new Date().toLocaleTimeString('zh-CN', { hour12: false });
   const firstLine = String(text || '').split(/\r?\n/).find((l) => l.trim()) || '';
+  state.hasLogActivity = true;
   if (preview) {
     preview.textContent = firstLine ? `[${time}] ${firstLine}` : et('agEnhance.logReady');
     preview.classList.remove('is-ok', 'is-warn', 'is-err');
     if (level === 'ok' || level === 'warn' || level === 'err') preview.classList.add(`is-${level}`);
   }
+  syncEnhanceLogDrawerVisibility(id);
   if (!box) return;
   const line = document.createElement('div');
   line.textContent = `[${time}] ${et(prefixKey)} ${text}`;
@@ -80,14 +99,17 @@ function appendAntigravityEnhanceLog(text, level = 'info', appId = null) {
 
 function clearAntigravityEnhanceLog(appArg = null) {
   const id = resolveEnhanceApp(null, appArg);
+  const state = appState(id);
   const cfg = appCfg(id);
   const box = document.getElementById(cfg.logId);
   const preview = document.getElementById(cfg.logPreviewId);
+  state.hasLogActivity = false;
   if (box) box.textContent = '';
   if (preview) {
     preview.textContent = et('agEnhance.logReady');
     preview.classList.remove('is-ok', 'is-warn', 'is-err');
   }
+  setEnhanceLogExpanded(id, false);
 }
 
 function setAntigravityEnhanceBusy(appId, busy, activeBtn = null) {
@@ -96,6 +118,7 @@ function setAntigravityEnhanceBusy(appId, busy, activeBtn = null) {
   const selector = `#${appCfg(id).modalId} button, #${ENHANCE_DETAIL_MODAL_ID}[data-enhance-app="${id}"] button`;
   document.querySelectorAll(selector).forEach((btn) => {
     if (btn.classList.contains('antigravity-enhance-close')
+      || btn.classList.contains('antigravity-enhance-head-log-btn')
       || btn.classList.contains('antigravity-enhance-log-clear')
       || btn.classList.contains('antigravity-enhance-log-toggle')
       || btn.classList.contains('enhance-detail-close')
@@ -146,11 +169,6 @@ async function executeEnhanceAction(appId, {
   }
 }
 
-function antigravityEnhanceBadge(text, tone) {
-  const cls = tone === 'ok' ? 'ok' : tone === 'warn' ? 'warn' : tone === 'bad' ? 'bad' : '';
-  return `<span class="enhance-badge ${cls}">${enhanceEscape(text)}</span>`;
-}
-
 function toggleAntigravityEnhanceIntro(triggerOrId, cardId) {
   const isLegacyCall = typeof triggerOrId === 'string';
   const id = isLegacyCall ? triggerOrId : cardId;
@@ -162,68 +180,46 @@ function toggleAntigravityEnhanceIntro(triggerOrId, cardId) {
   renderAntigravityEnhanceCards(appId);
 }
 
-function buildMetaLineHtml(items) {
-  if (!items || !items.length) return '';
-  return `<div class="enhance-meta-line">${items.map((item) => `
-    <span class="enhance-meta-entry">
-      <span class="enhance-meta-label">${enhanceEscape(item.label)}</span>
-      <span class="enhance-meta-val" title="${enhanceEscape(item.value)}">${enhanceEscape(item.value)}</span>
-      ${item.pill ? `<span class="enhance-update-pill">${enhanceEscape(item.pill)}</span>` : ''}
-    </span>`).join('<span class="enhance-meta-sep" aria-hidden="true"></span>')}</div>`;
-}
-
-function antigravityEnhanceCard(appId, {
-  id, icon = 'extension', tone = 'muted', title, badge, desc,
-  tags = [], metaItems = [], introItems = [], scopeNote = '', conflictHtml = '', detail = '', repo = '', actions = ''
-}) {
-  const expanded = appState(appId).expandedIntros.has(id);
-  const titleHtml = repo
-    ? `<button type="button" class="enhance-card-title-btn" data-action="openAntigravityEnhanceDetail" data-arg="${enhanceEscape(id)}" data-pass-this title="${enhanceEscape(et('agEnhance.viewDetailTitle'))}">${enhanceEscape(title)}</button>`
-    : `<h3 class="enhance-card-title">${enhanceEscape(title)}</h3>`;
-  const leftBtn = repo
-    ? `<button type="button" class="enhance-repo-btn" data-action="openAntigravityEnhanceDetail" data-arg="${enhanceEscape(id)}" data-pass-this>${antigravityEnhanceIcon('github', 13)}<span>${enhanceEscape(et('agEnhance.viewDetailBtn'))}</span></button>`
-    : (introItems.length
-      ? `<button type="button" class="enhance-repo-btn${expanded ? ' is-open' : ''}" data-action="toggleAntigravityEnhanceIntro" data-arg="${enhanceEscape(id)}" data-pass-this aria-expanded="${String(expanded)}"><span>${enhanceEscape(et('agEnhance.introToggle'))}</span>${antigravityEnhanceIcon('chevron', 13)}</button>`
-      : '');
-  const introHtml = !repo && expanded && introItems.length
-    ? `<div class="enhance-card-intro"><ul>${introItems.map((line) => `<li>${enhanceEscape(line)}</li>`).join('')}</ul></div>`
-    : '';
-
-  return `
-    <article class="enhance-card${detail ? ' has-issue' : ''}">
-      <div class="enhance-card-main">
-        <div class="enhance-card-head">
-          <div class="enhance-card-icon tone-${tone}">${antigravityEnhanceIcon(icon, 18)}</div>
-          <div class="enhance-card-head-body">
-            <div class="enhance-card-title-row">
-              ${titleHtml}
-              ${badge ? antigravityEnhanceBadge(badge, tone) : ''}
-            </div>
-            <p class="enhance-card-desc">${enhanceEscape(desc)}</p>
-          </div>
-        </div>
-        ${tags.length ? `<div class="enhance-card-tags">${tags.map((tag) => `<span class="enhance-tag">${enhanceEscape(tag)}</span>`).join('')}</div>` : ''}
-        ${buildMetaLineHtml(metaItems)}
-        ${scopeNote ? `<div class="enhance-card-scope-note">${enhanceEscape(scopeNote)}</div>` : ''}
-        ${conflictHtml}
-        ${introHtml}
-        ${detail ? `<div class="enhance-card-detail">${enhanceEscape(detail)}</div>` : ''}
-      </div>
-      <div class="enhance-card-actions">
-        <div class="enhance-card-actions-left">${leftBtn}</div>
-        <div class="enhance-card-actions-main">${actions}</div>
-      </div>
-    </article>`;
-}
-
-function buildLocalizationActionsHtml(installed, localized) {
-  return [
-    `<button type="button" class="btn-primary" data-action="applyAntigravityEnhanceLocalization" data-pass-this${!installed ? ' disabled' : ''}>${enhanceEscape(localized ? et('agEnhance.locReapply') : et('agEnhance.locApply'))}</button>`,
-    `<button type="button" class="btn-ghost secondary" data-action="checkAntigravityEnhanceLocUpdate" data-pass-this>${enhanceEscape(et('agEnhance.locUpdateBtn'))}</button>`,
-    localized
-      ? `<button type="button" class="btn-ghost danger" data-action="restoreAntigravityEnhanceLocalization" data-pass-this>${enhanceEscape(et('agEnhance.locRestore'))}</button>`
-      : ''
-  ].join('');
+function syncEnhanceHostTag(appId) {
+  const id = normalizeEnhanceApp(appId);
+  const cfg = appCfg(id);
+  const tagEl = cfg.hostTagId ? document.getElementById(cfg.hostTagId) : null;
+  if (!tagEl) return;
+  const state = appState(id);
+  if (id === 'antigravity-ide') {
+    const loc = state.locStatus;
+    if (loc && !loc.installed) {
+      tagEl.textContent = et('agEnhance.hostMissingBadge');
+      tagEl.classList.add('is-missing');
+      tagEl.hidden = false;
+      return;
+    }
+    const ver = loc?.appVersion || loc?.version;
+    if (ver) {
+      tagEl.textContent = `${et('agEnhance.hostTagPrefix')}v${ver}`;
+      tagEl.classList.remove('is-missing');
+      tagEl.hidden = false;
+      return;
+    }
+    tagEl.hidden = true;
+    return;
+  }
+  const sample = (state.items || []).find((x) => x && (x.hostInstalled || x.hostVersion)) || (state.items || [])[0];
+  if (!sample) {
+    tagEl.hidden = true;
+    return;
+  }
+  if (!sample.hostInstalled) {
+    tagEl.textContent = et('agEnhance.hostMissingBadge');
+    tagEl.classList.add('is-missing');
+    tagEl.hidden = false;
+  } else if (sample.hostVersion) {
+    tagEl.textContent = `${et('agEnhance.hostTagPrefix')}Antigravity v${sample.hostVersion}`;
+    tagEl.classList.remove('is-missing');
+    tagEl.hidden = false;
+  } else {
+    tagEl.hidden = true;
+  }
 }
 
 function buildLocalizationCardHtml(appId) {
@@ -237,46 +233,23 @@ function buildLocalizationCardHtml(appId) {
   const tone = !installed ? 'bad' : localized ? 'ok' : (hasLocUpdate ? 'warn' : 'muted');
   const badge = !installed
     ? et('agEnhance.hostMissingBadge')
-    : localized ? et('agEnhance.localized') : et('agEnhance.unlocalized');
+    : localized ? et('agEnhance.localized') : '';
 
-  return antigravityEnhanceCard(appId, {
+  return antigravityEnhanceCard({
     id: 'antigravity-localization',
     icon: 'lang',
     tone,
     title: et('agEnhance.locProjectName'),
     badge,
+    versionText: ver,
+    updatePill: hasLocUpdate ? et('agEnhance.updateAvailablePill') : '',
     desc: isHub ? et('agEnhance.locHubDesc') : et('agEnhance.locIdeDesc'),
-    tags: [et('agEnhance.tagBuiltinDict'), et('agEnhance.tagOffline'), isHub ? et('agEnhance.tagDesktop') : et('agEnhance.tagIdeUi')],
-    metaItems: [
-      { label: et('agEnhance.locKvDictLabel'), value: ver, pill: hasLocUpdate ? et('agEnhance.updateAvailablePill') : '' },
-      isHub
-        ? { label: et('agEnhance.locKvModeLabel'), value: et('agEnhance.locModeHub') }
-        : { label: et('agEnhance.locKvLangPackLabel'), value: locStatus?.langPackInstalled ? et('agEnhance.langPackReady') : et('agEnhance.langPackMissing') }
-    ],
+    scopeNote: !isHub && locStatus && !locStatus.langPackInstalled ? et('agEnhance.langPackMissing') : '',
     introItems: [et('agEnhance.locIntro1'), et('agEnhance.locIntro2'), isHub ? et('agEnhance.locIntro3Hub') : et('agEnhance.locIntro3Ide')],
     detail: !installed ? et('agEnhance.locHostNotFound') : '',
     repo: LOC_UPSTREAM_REPO,
-    actions: buildLocalizationActionsHtml(installed, localized)
-  });
-}
-
-function buildItemActionsHtml(item) {
-  const installed = Boolean(item.installed);
-  const compatible = item.compatible !== false;
-  const hasUpdate = Boolean(item.hasUpdate && item.latestVersion);
-  let primaryLabel = et('agEnhance.install');
-  if (installed && hasUpdate) primaryLabel = `${et('agEnhance.updateToPrefix')}v${item.latestVersion}`;
-  else if (installed) primaryLabel = et('agEnhance.reinstall');
-
-  return [
-    compatible
-      ? `<button type="button" class="btn-primary" data-action="installAntigravityEnhance" data-arg="${enhanceEscape(item.id)}" data-pass-this>${enhanceEscape(primaryLabel)}</button>`
-      : `<button type="button" class="btn-primary" disabled title="${enhanceEscape(et('agEnhance.incompatibleTitle'))}">${enhanceEscape(et('agEnhance.unavailable'))}</button>`,
-    `<button type="button" class="btn-ghost secondary" data-action="checkAntigravityEnhanceUpdate" data-arg="${enhanceEscape(item.id)}" data-pass-this>${enhanceEscape(et('agEnhance.checkUpdateBtn'))}</button>`,
-    installed
-      ? `<button type="button" class="btn-ghost danger" data-action="uninstallAntigravityEnhance" data-arg="${enhanceEscape(item.id)}" data-pass-this>${enhanceEscape(et('agEnhance.uninstall'))}</button>`
-      : ''
-  ].join('');
+    actions: buildLocalizationActionsHtml(installed, localized, false, et)
+  }, { expanded: state.expandedIntros.has('antigravity-localization'), etFn: et });
 }
 
 function buildEnhanceItemCardHtml(appId, item) {
@@ -287,31 +260,23 @@ function buildEnhanceItemCardHtml(appId, item) {
   const tone = !compatible ? 'bad' : hasUpdate ? 'warn' : installed ? 'ok' : 'muted';
   const badge = !compatible
     ? et('agEnhance.hostMissingBadge')
-    : hasUpdate ? et('agEnhance.hasUpdateBadge') : (installed ? et('agEnhance.installed') : et('agEnhance.notInstalled'));
+    : hasUpdate ? et('agEnhance.hasUpdateBadge') : (installed ? et('agEnhance.installed') : '');
 
-  const verText = item.version ? `v${item.version}` : et('agEnhance.fetchLatestShort');
-  const hostText = item.hostInstalled
-    ? (item.hostVersion ? `Antigravity v${item.hostVersion}` : et('agEnhance.hostDesktopDetected'))
-    : et('agEnhance.hostMissingBadge');
-
-  return antigravityEnhanceCard(appId, {
+  return antigravityEnhanceCard({
     id: item.id,
     icon: catalog.icon || 'extension',
     tone,
     title: item.name || catalog.repo?.split('/').pop() || item.id,
     badge,
+    versionText: item.version ? `v${item.version}` : '',
+    updatePill: hasUpdate ? `→ v${item.latestVersion}` : '',
     desc: (catalog.descKey ? et(catalog.descKey) : '') || item.description || '',
-    tags: (catalog.tagKeys || []).map((k) => et(k)),
-    metaItems: [
-      { label: et('agEnhance.kvPluginVersion'), value: verText, pill: hasUpdate ? `v${item.latestVersion}` : '' },
-      { label: et('agEnhance.kvHostTarget'), value: hostText }
-    ],
     conflictHtml: buildEnhanceConflictCalloutsHtml(appState(appId).items, item, et, 'compact'),
     introItems: (catalog.introKeys || []).map((k) => et(k)),
     detail: item.detail || '',
     repo: item.repo || catalog.repo || '',
-    actions: buildItemActionsHtml(item)
-  });
+    actions: buildItemActionsHtml(item, false, et)
+  }, { expanded: appState(appId).expandedIntros.has(item.id), etFn: et });
 }
 
 function buildIdeCdpCardHtml(appId) {
@@ -325,31 +290,26 @@ function buildIdeCdpCardHtml(appId) {
   const tone = !ideInstalled ? 'bad' : allDone ? 'ok' : available ? 'warn' : 'muted';
   const badge = !ideInstalled
     ? et('agEnhance.hostMissingBadge')
-    : !available ? et('agEnhance.cdpNotReady')
+    : !available ? ''
       : allDone ? et('agEnhance.cdpInjected') : (targets > 0 ? et('agEnhance.cdpPending') : et('agEnhance.cdpReady'));
   const hint = cdpStatus?.message
     || (available ? `${et('agEnhance.cdpActivePrefix')}${injected}/${targets}${et('agEnhance.cdpActiveSuffix')}` : et('agEnhance.cdpInactiveHint'));
 
-  return antigravityEnhanceCard(appId, {
+  return antigravityEnhanceCard({
     id: 'antigravity-ide-cdp',
     icon: 'dashboard',
     tone,
     title: et('agEnhance.cdpCardTitle'),
     badge,
+    versionText: available ? `${injected}/${targets}` : '',
     desc: et('agEnhance.cdpCardDesc'),
-    tags: [et('agEnhance.tagCdpRuntime'), et('agEnhance.tagIdeUi'), et('agEnhance.tagAutoReinject')],
-    metaItems: [
-      { label: et('agEnhance.cdpKvChannelLabel'), value: available ? et('agEnhance.cdpChannelOpen') : et('agEnhance.cdpChannelClosed') },
-      { label: et('agEnhance.cdpKvWindowsLabel'), value: available ? `${injected}/${targets}` : et('agEnhance.cdpWindowsNone') }
-    ],
     scopeNote: ideInstalled ? hint : '',
     introItems: [et('agEnhance.cdpIntro1'), et('agEnhance.cdpIntro2'), et('agEnhance.cdpIntro3')],
     detail: !ideInstalled ? et('agEnhance.locHostNotFound') : '',
     actions: [
-      `<button type="button" class="btn-primary" data-action="handleAntigravityEnhanceCdpAction" data-pass-this${!ideInstalled ? ' disabled' : ''}>${enhanceEscape(available ? et('agEnhance.cdpInjectNow') : et('agEnhance.cdpRestartIde'))}</button>`,
-      `<button type="button" class="btn-ghost secondary" data-action="refreshAntigravityEnhance" data-arg="antigravity-ide" data-pass-this>${enhanceEscape(et('agEnhance.cdpRefreshBtn'))}</button>`
+      `<button type="button" class="btn-primary" data-action="handleAntigravityEnhanceCdpAction" data-pass-this${!ideInstalled ? ' disabled' : ''}>${enhanceEscape(available ? et('agEnhance.cdpInjectNow') : et('agEnhance.cdpRestartIde'))}</button>`
     ].join('')
-  });
+  }, { expanded: state.expandedIntros.has('antigravity-ide-cdp'), etFn: et });
 }
 
 function renderAntigravityEnhanceCards(appId) {
@@ -363,6 +323,7 @@ function renderAntigravityEnhanceCards(appId) {
   const isSingle = cards.length === 1;
   list.classList.toggle('is-single', isSingle);
   list.closest('.antigravity-enhance-modal')?.classList.toggle('is-single', isSingle);
+  syncEnhanceHostTag(id);
   list.innerHTML = cards.join('');
   if (state.activeDetailId) renderActiveEnhanceDetail(id);
 }
@@ -460,10 +421,11 @@ async function openEnhanceModalForApp(appId) {
   const modal = document.getElementById(appCfg(id).modalId);
   if (!modal) return;
   closeAntigravityEnhanceDetail(id);
+  const state = appState(id);
+  state.hasLogActivity = false;
   setEnhanceLogExpanded(id, false);
   modal.classList.add('active');
   clearAntigravityEnhanceLog(id);
-  appendAntigravityEnhanceLog(et('agEnhance.modalOpened'), 'info', id);
   await refreshAntigravityEnhance(document.getElementById(appCfg(id).refreshBtnId), id);
 }
 
@@ -752,6 +714,28 @@ async function handleAntigravityEnhanceCdpAction(triggerEl) {
         return;
       }
       await applyCdpAndSync(appId);
+    }
+  });
+}
+
+if (typeof document !== 'undefined') {
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || e.defaultPrevented) return;
+    const lightbox = document.getElementById(ENHANCE_LIGHTBOX_ID);
+    if (lightbox?.classList.contains('active')) {
+      closeAntigravityEnhanceLightbox();
+      return;
+    }
+    const detailModal = document.getElementById(ENHANCE_DETAIL_MODAL_ID);
+    if (detailModal?.classList.contains('active')) {
+      closeAntigravityEnhanceDetail();
+      return;
+    }
+    for (const id of ['antigravity', 'antigravity-ide']) {
+      if (document.getElementById(appCfg(id).modalId)?.classList.contains('active')) {
+        closeEnhanceModalForApp(id);
+        return;
+      }
     }
   });
 }

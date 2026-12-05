@@ -74,9 +74,9 @@
               </div>
             </div>
 
-            <div class="model-map-bulk-row" style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
-              <div style="display:flex;align-items:center;gap:10px;flex:1;min-width:0;">
-                <label class="model-map-search" style="max-width:340px;width:100%;">
+            <div class="model-map-bulk-row">
+              <div class="model-map-search-group">
+                <label class="model-map-search">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
                     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <circle cx="11" cy="11" r="8"></circle>
@@ -86,12 +86,12 @@
                 </label>
                 <span class="model-map-count-pill" id="cursor-model-count">共 0 个</span>
               </div>
-              <div class="model-map-bulk-actions" style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+              <div class="model-map-bulk-actions">
                 <button class="btn-ghost secondary provider-bulk-btn" id="cursor-bulk-select-visible-btn" data-action="cursorToggleSelectAllVisible">选择当前</button>
-                <button class="btn-ghost success provider-bulk-btn" id="cursor-bulk-enable-btn" disabled data-action="cursorBulkEnableAction">启用</button>
-                <button class="btn-ghost warn provider-bulk-btn" id="cursor-bulk-disable-btn" disabled data-action="cursorBulkDisableAction">停用</button>
-                <button class="btn-ghost accent provider-bulk-btn" id="cursor-bulk-vision-btn" disabled data-action="cursorBulkThirdPartyVisionAction">启用第三方图片</button>
-                <button class="btn-ghost danger provider-bulk-btn" id="cursor-bulk-remove-btn" disabled data-action="cursorBulkRemoveAction">从 Cursor 移除</button>
+                <button class="btn-ghost success provider-bulk-btn" id="cursor-bulk-enable-btn" hidden disabled data-action="cursorBulkEnableAction">启用</button>
+                <button class="btn-ghost warn provider-bulk-btn" id="cursor-bulk-disable-btn" hidden disabled data-action="cursorBulkDisableAction">停用</button>
+                <button class="btn-ghost accent provider-bulk-btn" id="cursor-bulk-vision-btn" hidden disabled data-action="cursorBulkThirdPartyVisionAction">启用第三方图片</button>
+                <button class="btn-ghost danger provider-bulk-btn" id="cursor-bulk-remove-btn" hidden disabled data-action="cursorBulkRemoveAction">从 Cursor 移除</button>
               </div>
             </div>
           </div>
@@ -130,7 +130,7 @@
                 <col style="width: 18%;">
                 <col style="width: 20%;">
                 <col style="width: 88px;">
-                <col style="width: 130px;">
+                <col data-vision-col style="width: 130px;">
                 <col style="width: 72px;">
               </colgroup>
               <thead>
@@ -155,7 +155,7 @@
                     </span>
                   </th>
                   <th style="text-align: center;">操作</th>
-                  <th style="text-align: center;">
+                  <th data-vision-col style="text-align: center;">
                     <span class="model-map-display-head" style="display:inline-flex;align-items:center;justify-content:center;gap:4px;">
                       <span>图片理解</span>
                       <button class="btn-ghost accent model-map-settings-btn" title="配置图片理解模型" aria-label="配置图片理解模型" data-action="navigateToProxyEnhancement">

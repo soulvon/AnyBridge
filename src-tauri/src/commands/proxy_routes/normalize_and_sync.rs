@@ -1,10 +1,48 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use super::{
     codex_proxy_routes_path, default_exposed_formats, default_source, generate_route_uid,
     proxy_routes_path, ProxyRoute, ProxyRoutes,
 };
 use crate::commands::{config::Provider, store_io};
+
+/// 为新建或冲突修复的共享内置路由分配唯一 ID。
+///
+/// 与前端网关命名冲突规则（`rename-modal.js`）保持一致：
+/// 1. 裸 `base_model_id` 未被占用时直接返回 `(base_model_id, false)`；
+/// 2. 已被占用时优先生成 `{model}({provider})`；
+/// 3. 仍冲突（或无供应商名）时递增 `-2`、`-3` 兜底，并标记 `id_from_rename_rule = true`。
+pub(crate) fn allocate_unique_route_id(
+    existing_ids: &HashSet<String>,
+    base_model_id: &str,
+    provider_label: &str,
+) -> (String, bool) {
+    let raw = base_model_id.trim();
+    if raw.is_empty() {
+        return (String::new(), false);
+    }
+    if !existing_ids.contains(raw) {
+        return (raw.to_string(), false);
+    }
+    let label = provider_label.trim();
+    let base = if !label.is_empty() {
+        let candidate = format!("{raw}({label})");
+        if !existing_ids.contains(&candidate) {
+            return (candidate, true);
+        }
+        candidate
+    } else {
+        raw.to_string()
+    };
+    let mut counter = 2usize;
+    loop {
+        let candidate = format!("{base}-{counter}");
+        if !existing_ids.contains(&candidate) {
+            return (candidate, true);
+        }
+        counter += 1;
+    }
+}
 
 pub fn normalize_routes(routes: &mut ProxyRoutes) {
     routes.default_model_id.clear();
@@ -78,6 +116,7 @@ pub fn find_route_by_id<'a>(routes: &'a ProxyRoutes, id: &str) -> Option<&'a Pro
     routes.routes.iter().find(|r| r.id == clean)
 }
 
+#[allow(dead_code)]
 pub fn find_route_by_target<'a>(
     routes: &'a ProxyRoutes,
     provider_id: &str,
@@ -239,21 +278,40 @@ pub(crate) fn sync_provider_api_keys(providers: &[Provider]) -> Result<usize, St
     sync_provider_api_keys_at(&proxy_routes_path(), &codex_proxy_routes_path(), providers)
 }
 
+fn route_target_signature(route: &ProxyRoute) -> Vec<(String, String)> {
+    let mut sig: Vec<(String, String)> = route
+        .targets
+        .iter()
+        .map(|t| (t.provider_id.trim().to_string(), t.model.trim().to_string()))
+        .filter(|(p, m)| !p.is_empty() && !m.is_empty())
+        .collect();
+    sig.sort();
+    sig.dedup();
+    sig
+}
+
 /// 抢救：去重、丢掉没有 ID 的条目、把没有上游目标的条目停用（而不是删除，保留用户配置），
 /// 并清掉非法的接口格式/解锁组合，保证结果一定能过 validate_routes。
-pub(super) fn salvage_routes(routes: &mut ProxyRoutes) -> (usize, usize) {
-    let mut seen: HashSet<String> = HashSet::new();
+///
+/// 若遇到「同 ID 但不同上游供应商/模型」的历史冲突（例如旧版 Cursor 添加页绕开避让写脏），
+/// 保留各自原始 `uid` 并用 `allocate_unique_route_id` 自动重命名后一条，避免丢配置或悬空绑定。
+pub(super) fn salvage_routes_with_providers(
+    routes: &mut ProxyRoutes,
+    provider_names: &HashMap<String, String>,
+) -> (usize, usize, Vec<(String, String, String)>) {
+    let mut seen_ids: HashSet<String> = HashSet::new();
+    let mut seen_uids: HashSet<String> = HashSet::new();
+    let mut targets_by_id: HashMap<String, Vec<Vec<(String, String)>>> = HashMap::new();
+    let mut renamed: Vec<(String, String, String)> = Vec::new();
     let mut kept = 0usize;
     let mut fixed = 0usize;
     let mut out = Vec::with_capacity(routes.routes.len());
     for mut route in std::mem::take(&mut routes.routes) {
         let id = route.id.trim().to_string();
-        if id.is_empty() || !seen.insert(id.clone()) {
+        if id.is_empty() {
             fixed += 1;
             continue;
         }
-        // 历史 uid 可能重复，清空后由 normalize_routes 按 id+目标重新生成
-        route.uid.clear();
         for target in &mut route.targets {
             if !matches!(
                 target.api_format.as_str(),
@@ -292,9 +350,71 @@ pub(super) fn salvage_routes(routes: &mut ProxyRoutes) -> (usize, usize) {
                 .retain(|f| matches!(f.as_str(), "openai" | "anthropic" | "gemini"));
             fixed += 1;
         }
+
+        let target_sig = route_target_signature(&route);
+        if seen_ids.contains(&id) {
+            let duplicate_same_target = target_sig.is_empty()
+                || targets_by_id
+                    .get(&id)
+                    .is_some_and(|list| list.iter().any(|existing| existing == &target_sig));
+            if duplicate_same_target {
+                fixed += 1;
+                continue;
+            }
+            let first_provider_id = route
+                .targets
+                .first()
+                .map(|t| t.provider_id.trim())
+                .unwrap_or_default();
+            let provider_label = provider_names
+                .get(first_provider_id)
+                .map(String::as_str)
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or(first_provider_id);
+            let (new_id, _) = allocate_unique_route_id(&seen_ids, &id, provider_label);
+            let old_id = id.clone();
+            route.id = new_id.clone();
+            route.id_from_rename_rule = true;
+            if route.display_name.trim().is_empty() || route.display_name.trim() == old_id {
+                route.display_name = new_id.clone();
+            }
+            let uid_clean = route.uid.trim().to_string();
+            if uid_clean.is_empty() || !seen_uids.insert(uid_clean.clone()) {
+                route.uid.clear();
+            } else {
+                route.uid = uid_clean.clone();
+            }
+            if !route.uid.is_empty() {
+                renamed.push((route.uid.clone(), old_id, new_id.clone()));
+            }
+            seen_ids.insert(new_id.clone());
+            targets_by_id.entry(id).or_default().push(target_sig.clone());
+            targets_by_id.entry(new_id).or_default().push(target_sig);
+            out.push(route);
+            kept += 1;
+            fixed += 1;
+            continue;
+        }
+
+        // 保留不重复的原有 uid，避免损坏 cursor-models.json 等跨文件绑定；
+        // 仅在缺失或重复时清空，由 normalize_routes 重新生成。
+        let uid_clean = route.uid.trim().to_string();
+        if uid_clean.is_empty() || !seen_uids.insert(uid_clean.clone()) {
+            route.uid.clear();
+        } else {
+            route.uid = uid_clean;
+        }
+        seen_ids.insert(id.clone());
+        targets_by_id.entry(id).or_default().push(target_sig);
         out.push(route);
         kept += 1;
     }
     routes.routes = out;
+    (kept, fixed, renamed)
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+pub(super) fn salvage_routes(routes: &mut ProxyRoutes) -> (usize, usize) {
+    let (kept, fixed, _) = salvage_routes_with_providers(routes, &HashMap::new());
     (kept, fixed)
 }

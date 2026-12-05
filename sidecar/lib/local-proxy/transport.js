@@ -25,7 +25,7 @@ import {
   computeAttemptRetryDelay,
   isRetryableAttemptFailure,
 } from '../attempt-runner.js';
-import { SHARED_HTTP_AGENT, SHARED_HTTPS_AGENT, httpsAgentFor } from '../../system-proxy.js';
+import { SHARED_HTTP_AGENT, SHARED_HTTPS_AGENT, httpAgentFor, httpsAgentFor } from '../../system-proxy.js';
 import { preprocessImagesWithThirdPartyVision } from '../../vision-fallback.js';
 import { hasImage } from './normalize.js';
 import { LocalProxyUpstreamError } from './routes.js';
@@ -76,11 +76,14 @@ export async function resolveAuthHeaders(conn, sessionId) {
 function upstreamRequestOptions(conn, headers) {
   const protocol = conn.protocol === 'http' ? 'http' : 'https';
   const defaultPort = protocol === 'http' ? 80 : 443;
+  const hostname = conn.hostname || conn.host;
   return {
     module: protocol === 'http' ? http : https,
     options: {
-      agent: protocol === 'http' ? SHARED_HTTP_AGENT : httpsAgentFor(SHARED_HTTPS_AGENT),
-      hostname: conn.hostname || conn.host,
+      agent: protocol === 'http'
+        ? httpAgentFor(SHARED_HTTP_AGENT, hostname)
+        : httpsAgentFor(SHARED_HTTPS_AGENT, hostname),
+      hostname,
       port: Number(conn.port || defaultPort),
       path: conn.apiPath,
       method: 'POST',

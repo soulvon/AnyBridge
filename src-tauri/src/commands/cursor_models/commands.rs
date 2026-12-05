@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use tauri::{AppHandle, State};
 use super::{
     build_cursor_model_items, default_auto, default_bracket_left, default_bracket_right,
@@ -8,7 +8,11 @@ use super::{
     CursorModelBinding, CursorModelItem, CursorModelOverrides, CursorMutationResult,
     CursorProviderModelItem, CursorProviderModelsEntry, CursorUpdateModelPayload, CONFIG_MUTEX,
 };
-use crate::commands::proxy_routes::{find_route_by_uid, generate_route_uid, read_routes, write_routes, ProxyRoute, ProxyRouteCapabilities, ProxyRouteEnhancement, find_route_by_target, ProxyRouteTarget};
+use crate::commands::config::Provider;
+use crate::commands::proxy_routes::{
+    allocate_unique_route_id, find_route_by_uid, generate_route_uid, read_routes, ProxyRoute,
+    ProxyRouteCapabilities, ProxyRouteEnhancement, ProxyRouteTarget, ProxyRoutes,
+};
 #[tauri::command]
 pub fn cursor_list_models() -> Result<Vec<CursorModelItem>, String> {
     let store = read_cursor_store()?;
@@ -25,7 +29,7 @@ pub fn cursor_list_models() -> Result<Vec<CursorModelItem>, String> {
 pub fn cursor_list_provider_models() -> Result<Vec<CursorProviderModelsEntry>, String> {
     let raw_entries = crate::commands::platforms::list_provider_models()?;
     let cursor_store = read_cursor_store().unwrap_or_default();
-    let routes = read_routes().unwrap_or_default();
+    let routes = read_routes()?;
 
     let mut out = Vec::new();
     for entry in raw_entries {
@@ -78,29 +82,63 @@ async fn sync_or_get_status(core_state: &crate::commands::cursor_core::CursorCor
     }
 }
 
-#[tauri::command]
-pub async fn cursor_add_models(
-    _app: AppHandle,
-    req: CursorAddModelsRequest,
-    core_state: State<'_, crate::commands::cursor_core::CursorCoreState>,
-) -> Result<CursorAddModelsResult, String> {
-    let _guard = CONFIG_MUTEX
-        .lock()
-        .map_err(|e| format!("配置锁获取失败: {e}"))?;
+fn ensure_route_exposes_openai(route: &mut ProxyRoute) {
+    if !route
+        .exposed_formats
+        .iter()
+        .any(|f| f.eq_ignore_ascii_case("openai"))
+    {
+        route.exposed_formats.push("openai".to_string());
+    }
+}
 
-    let mut cursor_store = read_cursor_store()?;
-    let mut routes = read_routes()?;
+fn allocate_unique_route_uid(existing_uids: &mut HashSet<String>, route: &ProxyRoute) -> String {
+    let base = generate_route_uid(route);
+    if existing_uids.insert(base.clone()) {
+        return base;
+    }
+    let mut counter = 2usize;
+    loop {
+        let candidate = format!("{base}-{counter}");
+        if existing_uids.insert(candidate.clone()) {
+            return candidate;
+        }
+        counter += 1;
+    }
+}
 
+pub(super) fn apply_cursor_add_models(
+    cursor_store: &mut super::CursorModelsStore,
+    routes: &mut ProxyRoutes,
+    providers: &[Provider],
+    req: &CursorAddModelsRequest,
+) -> (usize, usize) {
     let mut added_count = 0;
     let mut skipped_count = 0;
 
-    let existing_exposed_ids: HashSet<String> = cursor_store
+    let provider_names: HashMap<&str, &str> = providers
+        .iter()
+        .map(|p| (p.id.as_str(), p.name.as_str()))
+        .collect();
+    let mut existing_route_ids: HashSet<String> = routes
+        .routes
+        .iter()
+        .map(|r| r.id.trim().to_string())
+        .filter(|id| !id.is_empty())
+        .collect();
+    let mut existing_route_uids: HashSet<String> = routes
+        .routes
+        .iter()
+        .map(|r| r.uid.trim().to_string())
+        .filter(|uid| !uid.is_empty())
+        .collect();
+    let mut existing_exposed_ids: HashSet<String> = cursor_store
         .models
         .iter()
         .map(|m| m.exposed_model_id.clone())
         .collect();
 
-    for payload in req.models {
+    for payload in &req.models {
         let provider_id = payload.provider_id.trim();
         let model_id = payload.model_id.trim();
         if provider_id.is_empty() || model_id.is_empty() {
@@ -112,7 +150,7 @@ pub async fn cursor_add_models(
 
         // Check if binding already exists for this provider & model
         let already_bound = cursor_store.models.iter().any(|b| {
-            if let Some(r) = find_route_by_uid(&routes, &b.route_uid) {
+            if let Some(r) = find_route_by_uid(routes, &b.route_uid) {
                 if is_local_proxy {
                     r.id == model_id
                 } else {
@@ -130,48 +168,47 @@ pub async fn cursor_add_models(
             continue;
         }
 
-        // Find or create shared ProxyRoute
-        let route_uid = if let Some(existing_route) =
-            find_route_by_target(&routes, provider_id, model_id)
-        {
-            existing_route.uid.clone()
-        } else if is_local_proxy {
-            if let Some(existing_route) = routes.routes.iter().find(|r| r.id == model_id) {
-                existing_route.uid.clone()
-            } else {
-                let new_route = ProxyRoute {
-                    uid: String::new(),
-                    id: model_id.to_string(),
-                    display_name: model_id.to_string(),
-                    id_from_rename_rule: false,
-                    enabled: true,
-                    exposed_formats: vec!["openai".to_string(), "anthropic".to_string()],
-                    source: "manual".to_string(),
-                    capabilities: ProxyRouteCapabilities {
-                        stream: true,
-                        tools: true,
-                        vision: true,
-                        reasoning: true,
-                    },
-                    enhancement: ProxyRouteEnhancement::default(),
-                    targets: vec![ProxyRouteTarget {
-                        provider_id: provider_id.to_string(),
-                        model: model_id.to_string(),
-                        ..Default::default()
-                    }],
-                };
-                let uid = generate_route_uid(&new_route);
-                let mut new_route = new_route;
-                new_route.uid = uid.clone();
-                routes.routes.push(new_route);
-                uid
+        // Find or create shared ProxyRoute, returning (route_uid, route_id).
+        // 复用已有同目标路由；新建路由时按网关同名避让规则分配唯一 route.id，绝不写出重复 ID。
+        let existing_match_idx = routes
+            .routes
+            .iter()
+            .position(|r| {
+                r.targets
+                    .iter()
+                    .any(|t| t.provider_id == provider_id && t.model == model_id)
+            })
+            .or_else(|| {
+                if is_local_proxy {
+                    routes.routes.iter().position(|r| r.id == model_id)
+                } else {
+                    None
+                }
+            });
+
+        let (route_uid, route_id) = if let Some(idx) = existing_match_idx {
+            let existing_route = &mut routes.routes[idx];
+            ensure_route_exposes_openai(existing_route);
+            if existing_route.uid.trim().is_empty() {
+                existing_route.uid =
+                    allocate_unique_route_uid(&mut existing_route_uids, existing_route);
             }
+            (existing_route.uid.clone(), existing_route.id.clone())
         } else {
-            let new_route = ProxyRoute {
+            let provider_label = provider_names
+                .get(provider_id)
+                .copied()
+                .filter(|name| !name.trim().is_empty())
+                .unwrap_or(provider_id);
+            let (allocated_id, id_from_rename_rule) =
+                allocate_unique_route_id(&existing_route_ids, model_id, provider_label);
+            existing_route_ids.insert(allocated_id.clone());
+
+            let mut new_route = ProxyRoute {
                 uid: String::new(),
-                id: model_id.to_string(),
-                display_name: model_id.to_string(),
-                id_from_rename_rule: false,
+                id: allocated_id.clone(),
+                display_name: allocated_id.clone(),
+                id_from_rename_rule,
                 enabled: true,
                 exposed_formats: vec!["openai".to_string(), "anthropic".to_string()],
                 source: "manual".to_string(),
@@ -188,36 +225,28 @@ pub async fn cursor_add_models(
                     ..Default::default()
                 }],
             };
-            let uid = generate_route_uid(&new_route);
-            let mut new_route = new_route;
+            let uid = allocate_unique_route_uid(&mut existing_route_uids, &new_route);
             new_route.uid = uid.clone();
             routes.routes.push(new_route);
-            uid
+            (uid, allocated_id)
         };
 
-        // Determine exposed model ID and display name
-        let mut base_exposed = model_id.to_string();
-        if existing_exposed_ids.contains(&base_exposed)
-            || cursor_store
-                .models
-                .iter()
-                .any(|m| m.exposed_model_id == base_exposed)
-        {
+        // exposed_model_id 必须对齐最终 route.id，因为 cursor-core 转发给本地网关时
+        // 以 exposed_model_id 作为 model 字段，网关按 route.id 查表，脱节会导致串台或 404。
+        let mut base_exposed = route_id;
+        if existing_exposed_ids.contains(&base_exposed) {
             let mut counter = 2;
+            let prefix = base_exposed.clone();
             loop {
-                let candidate = format!("{model_id}-{counter}");
-                if !existing_exposed_ids.contains(&candidate)
-                    && !cursor_store
-                        .models
-                        .iter()
-                        .any(|m| m.exposed_model_id == candidate)
-                {
+                let candidate = format!("{prefix}-{counter}");
+                if !existing_exposed_ids.contains(&candidate) {
                     base_exposed = candidate;
                     break;
                 }
                 counter += 1;
             }
         }
+        existing_exposed_ids.insert(base_exposed.clone());
 
         let mut display_name = model_id.to_string();
         if let Some(prefix) = req.prefix.as_deref() {
@@ -250,13 +279,43 @@ pub async fn cursor_add_models(
         added_count += 1;
     }
 
-    normalize_cursor_store(&mut cursor_store);
-    crate::commands::proxy_routes::normalize_routes(&mut routes);
+    normalize_cursor_store(cursor_store);
+    crate::commands::proxy_routes::normalize_routes(routes);
+    (added_count, skipped_count)
+}
 
-    // Atomic multi-file write
-    write_routes(&routes)?;
-    write_cursor_store(&cursor_store)?;
-    drop(_guard);
+#[tauri::command]
+pub async fn cursor_add_models(
+    _app: AppHandle,
+    req: CursorAddModelsRequest,
+    core_state: State<'_, crate::commands::cursor_core::CursorCoreState>,
+) -> Result<CursorAddModelsResult, String> {
+    let (added_count, skipped_count) = tauri::async_runtime::spawn_blocking(move || {
+        let _guard = CONFIG_MUTEX
+            .lock()
+            .map_err(|e| format!("配置锁获取失败: {e}"))?;
+
+        let mut cursor_store = read_cursor_store()?;
+        let providers = crate::commands::config::read_provider_store()
+            .map(|s| s.providers)
+            .unwrap_or_default();
+
+        // 通过 store_io::update_proxy_routes 事务落盘（含跨进程文件锁 + normalize + validate_routes），
+        // 只有路由校验并写盘成功后才落盘 cursor-models.json，彻底消除半写脏状态。
+        let (added_count, skipped_count) =
+            crate::commands::store_io::update_proxy_routes(|routes| {
+                let (added, skipped) =
+                    apply_cursor_add_models(&mut cursor_store, routes, &providers, &req);
+                Ok((added > 0, (added, skipped)))
+            })?;
+
+        if added_count > 0 {
+            write_cursor_store(&cursor_store)?;
+        }
+        Ok::<(usize, usize), String>((added_count, skipped_count))
+    })
+    .await
+    .map_err(|e| format!("添加 Cursor 模型任务失败: {e}"))??;
 
     // Attempt auto sync if Core is running
     let sync_status = sync_or_get_status(core_state.inner()).await;

@@ -317,6 +317,9 @@ function activateSettingsPanel(index) {
   panels.forEach((panel) => {
     panel.classList.toggle('active', panel.dataset.panelId === panelIndex);
   });
+  if (panelIndex === 'network' && typeof loadOutboundProxySettings === 'function') {
+    loadOutboundProxySettings();
+  }
 }
 
 function openSettingsModal(panelId = 'appearance') {

@@ -3,3 +3,4 @@ import './runtime/proxy-overview.js';
 import './runtime/ide-takeover.js';
 import './runtime/proxy-lifecycle.js';
 import './runtime/theme-and-config.js';
+import './runtime/outbound-proxy.js';

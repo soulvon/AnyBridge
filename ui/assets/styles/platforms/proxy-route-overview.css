@@ -47,6 +47,11 @@
 .proxy-route-col-actions { width: 86px; }
 .proxy-route-col-vision { width: 124px; }
 .proxy-route-col-enabled { width: 72px; }
+.proxy-routes-table.is-vision-col-hidden col[data-vision-col],
+.proxy-routes-table.is-vision-col-hidden th[data-vision-col],
+.proxy-routes-table.is-vision-col-hidden td[data-vision-col] {
+  display: none;
+}
 .proxy-routes-table th,
 .proxy-routes-table td {
   padding: 12px 16px;

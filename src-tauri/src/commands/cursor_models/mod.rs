@@ -366,6 +366,45 @@ pub fn write_cursor_store(store: &CursorModelsStore) -> Result<(), String> {
     write_cursor_store_to(cursor_models_path(), store)
 }
 
+/// 当 `repair_proxy_routes` 把冲突的同名共享路由无损重命名时，同步更新 `cursor-models.json`
+/// 中绑定该 `route_uid` 且 `exposed_model_id` 仍为旧冲突 ID 的条目，避免转发给本地网关时串台。
+pub(crate) fn sync_renamed_routes_into_cursor_store_at(
+    cursor_path: &std::path::Path,
+    renamed: &[(String, String, String)],
+) -> Result<usize, String> {
+    if renamed.is_empty() || !cursor_path.exists() {
+        return Ok(0);
+    }
+    let raw = fs::read_to_string(cursor_path).map_err(|e| e.to_string())?;
+    let mut store: CursorModelsStore = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
+    let mut updated = 0usize;
+    for binding in &mut store.models {
+        if let Some((_, old_id, new_id)) = renamed
+            .iter()
+            .find(|(uid, _, _)| uid == &binding.route_uid)
+        {
+            if binding.exposed_model_id.trim() == old_id.trim() {
+                binding.exposed_model_id = new_id.clone();
+                updated += 1;
+            }
+        }
+    }
+    if updated > 0 {
+        normalize_cursor_store(&mut store);
+        write_cursor_store_to(cursor_path.to_path_buf(), &store)?;
+    }
+    Ok(updated)
+}
+
+pub(crate) fn sync_renamed_routes_into_cursor_store(
+    renamed: &[(String, String, String)],
+) -> Result<usize, String> {
+    let _guard = CONFIG_MUTEX
+        .lock()
+        .map_err(|e| format!("配置锁获取失败: {e}"))?;
+    sync_renamed_routes_into_cursor_store_at(&cursor_models_path(), renamed)
+}
+
 pub fn build_cursor_model_items(
     store: &CursorModelsStore,
     routes: &super::proxy_routes::ProxyRoutes,

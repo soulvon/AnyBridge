@@ -213,13 +213,13 @@
                     <button class="btn-ghost secondary provider-bulk-btn" id="proxyRoutesSelectVisibleBtn"
  disabled data-action="toggleVisibleProxyRouteSelection">选择当前</button>
                     <button class="btn-ghost success provider-bulk-btn" id="proxyRoutesBulkEnableBtn"
- disabled data-action="batchSetSelectedProxyRoutesEnabled" data-args="[true]">启用</button>
+ hidden disabled data-action="batchSetSelectedProxyRoutesEnabled" data-args="[true]">启用</button>
                     <button class="btn-ghost warn provider-bulk-btn" id="proxyRoutesBulkDisableBtn"
- disabled data-action="batchSetSelectedProxyRoutesEnabled" data-args="[false]">停用</button>
+ hidden disabled data-action="batchSetSelectedProxyRoutesEnabled" data-args="[false]">停用</button>
                     <button class="btn-ghost accent provider-bulk-btn" id="proxyRoutesBulkVisionBtn"
- disabled data-action="batchSetSelectedProxyRoutesThirdPartyVision" data-args="[true]">启用第三方图片</button>
+ hidden disabled data-action="batchSetSelectedProxyRoutesThirdPartyVision" data-args="[true]">启用第三方图片</button>
                     <button class="btn-ghost danger provider-bulk-btn proxy-routes-delete-selected" id="proxyRoutesDeleteSelectedBtn"
- disabled data-action="deleteSelectedProxyRoutes">
+ hidden disabled data-action="deleteSelectedProxyRoutes">
                       <span class="proxy-routes-delete-label">删除选中</span>
                     </button>
                     <button class="btn-ghost accent proxy-route-icon-btn" title="刷新"
@@ -241,7 +241,7 @@
                       <col class="proxy-route-col-upstream">
                       <col class="proxy-route-col-capabilities">
                       <col class="proxy-route-col-actions">
-                      <col class="proxy-route-col-vision">
+                      <col class="proxy-route-col-vision" data-vision-col>
                       <col class="proxy-route-col-enabled">
                     </colgroup>
                     <thead>
@@ -270,7 +270,7 @@
                         <th>主上游目标与备份</th>
                         <th>能力</th>
                         <th>操作</th>
-                        <th>
+                        <th data-vision-col>
                           <span class="model-map-display-head">
                             <span>图片理解</span>
                             <button class="btn-ghost accent model-map-settings-btn"

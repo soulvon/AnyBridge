@@ -81,6 +81,12 @@
   display: block;
 }
 
+.settings-modal-detail .settings-panel + .settings-panel.active {
+  border-top: none;
+  padding-top: 0;
+  margin-top: 0;
+}
+
 /* ── 底部关闭按钮栏 ── */
 #settings-modal .modal-footer {
   display: flex;

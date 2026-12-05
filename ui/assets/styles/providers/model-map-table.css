@@ -60,13 +60,20 @@
   font-size: 12px;
   font-weight: 750;
 }
+.model-map-search-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 260px;
+  min-width: 0;
+}
 .model-map-search {
   position: relative;
   display: flex;
   align-items: center;
-  min-width: 260px;
-  max-width: 520px;
-  flex: 1 1 320px;
+  min-width: 180px;
+  max-width: 380px;
+  flex: 1 1 200px;
 }
 .model-map-search svg {
   position: absolute;
@@ -98,13 +105,20 @@
 }
 .model-map-bulk-row {
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 12px;
   padding-top: 12px;
   border-top: 1px solid var(--border);
 }
 .model-map-bulk-actions {
   justify-content: flex-end;
-  flex: 1 1 auto;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
   margin-bottom: 0;
+}
+.model-map-bulk-actions .provider-bulk-btn[hidden],
+.provider-bulk-actions .provider-bulk-btn[hidden] {
+  display: none !important;
 }
 .model-map-bulk-actions .provider-bulk-btn {
   height: 36px;
@@ -176,6 +190,11 @@
 .model-table .model-col-action { width: 72px; }
 .model-table .model-col-vision { width: 136px; }
 .model-table .model-col-toggle { width: 72px; }
+.is-vision-col-hidden col[data-vision-col],
+.is-vision-col-hidden th[data-vision-col],
+.is-vision-col-hidden td[data-vision-col] {
+  display: none;
+}
 .model-table th {
   text-align: left; padding: 10px 16px;
   font-size: 12.5px; font-weight: 700; color: var(--text-muted);

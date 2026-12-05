@@ -96,4 +96,53 @@ export function runRegressionAssertions({ root, ok }) {
       fs.readFileSync(path.join(root, 'src-tauri/src/commands/codex_desktop/mod.rs'), 'utf8')
         .includes('fn connect_error'));
   }
+
+  {
+    const tauriCargo = fs.readFileSync(path.join(root, 'src-tauri/Cargo.toml'), 'utf8');
+    ok('src-tauri reqwest 启用 socks 特性支持 SOCKS5 代理',
+      /reqwest\s*=\s*\{[^\n]*"socks"/.test(tauriCargo));
+
+    const cursorCoreCmd = fs.readFileSync(path.join(root, 'src-tauri/src/commands/cursor_core.rs'), 'utf8');
+    ok('src-tauri 访问本机 cursor-core 强制 .no_proxy()',
+      cursorCoreCmd.includes('async fn core_request(') && cursorCoreCmd.includes('.no_proxy()'));
+
+    const outboundProxyRs = fs.readFileSync(path.join(root, 'src-tauri/src/commands/outbound_proxy.rs'), 'utf8');
+    ok('Rust 全局出站代理具备 SOCKS5 解析、回环合并与自指拦截',
+      outboundProxyRs.includes('fn parse_proxy_server')
+      && outboundProxyRs.includes('fn merge_no_proxy')
+      && outboundProxyRs.includes('fn validate_custom_proxy_url'));
+
+    const cursorAppRs = fs.readFileSync(path.join(root, 'cursor-core/src/app.rs'), 'utf8');
+    const cursorProxyRs = fs.readFileSync(path.join(root, 'cursor-core/src/local_app/proxy.rs'), 'utf8');
+    ok('cursor-core 启动系统代理监听并收口控制面路径',
+      cursorAppRs.includes('watch_system_proxy(')
+      && cursorProxyRs.includes('/aiserver.v1.DashboardService/GetTeamAdminSettingsOrNotInTeam')
+      && cursorProxyRs.includes('/aiserver.v1.AiService/ServerTime'));
+
+    const transportJs = fs.readFileSync(path.join(root, 'sidecar/lib/local-proxy/transport.js'), 'utf8');
+    ok('sidecar 上游传输 http 与 https 均经统一代理函数并传入目标主机',
+      transportJs.includes('httpAgentFor(SHARED_HTTP_AGENT, hostname)')
+      && transportJs.includes('httpsAgentFor(SHARED_HTTPS_AGENT, hostname)'));
+  }
+
+  {
+    const cursorCmds = fs.readFileSync(path.join(root, 'src-tauri/src/commands/cursor_models/commands.rs'), 'utf8');
+    ok('Cursor 添加模型对同名路由做避让并经 update_proxy_routes 事务落盘',
+      cursorCmds.includes('allocate_unique_route_id(')
+      && cursorCmds.includes('update_proxy_routes(')
+      && !cursorCmds.includes('write_routes(&routes)'));
+
+    const proxyRoutesMod = fs.readFileSync(path.join(root, 'src-tauri/src/commands/proxy_routes/mod.rs'), 'utf8');
+    const writeFnStart = proxyRoutesMod.indexOf('pub(crate) fn write_routes_to_unlocked(');
+    const writeFnEnd = writeFnStart >= 0 ? proxyRoutesMod.indexOf('\n}', writeFnStart) : -1;
+    const writeFnBody = writeFnStart >= 0 && writeFnEnd > writeFnStart
+      ? proxyRoutesMod.slice(writeFnStart, writeFnEnd)
+      : '';
+    ok('write_routes_to_unlocked 强制校验 validate_routes 杜绝重复 ID 写盘',
+      writeFnBody.includes('validate_routes(routes)?'));
+
+    ok('repair_proxy_routes 无损重命名跨供应商同名路由并同步 Cursor 绑定',
+      proxyRoutesMod.includes('salvage_routes_with_providers(')
+      && proxyRoutesMod.includes('sync_renamed_routes_into_cursor_store('));
+  }
 }

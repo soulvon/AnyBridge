@@ -194,6 +194,7 @@ pub(super) async fn deploy_with_strategy(
     // are emitted to the UI in real-time, not buffered until the entire deploy finishes.
     let url = format!("{}{}", sidecar_url(), "/internal/plugins/deploy");
     let client = reqwest::Client::builder()
+        .no_proxy()
         .timeout(std::time::Duration::from_secs(1800))
         .build()
         .map_err(|e| e.to_string())?;

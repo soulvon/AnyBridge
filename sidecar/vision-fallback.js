@@ -5,7 +5,7 @@
 // compatible protocols in order and use the first useful description.
 
 import crypto from 'node:crypto';
-import { SHARED_HTTPS_AGENT, httpsAgentFor } from './system-proxy.js';
+import { SHARED_HTTP_AGENT, SHARED_HTTPS_AGENT, httpAgentFor, httpsAgentFor } from './system-proxy.js';
 import { recordVisionFallback } from './stats.js';
 
 const VISION_TIMEOUT_MS = parseInt(process.env.BYOK_VISION_FALLBACK_TIMEOUT_MS || '120000', 10);
@@ -60,7 +60,9 @@ const {
   visionPrompt,
   protocolCandidates,
 } = createVisionProtocolHelpers({
+  httpAgentFor,
   httpsAgentFor,
+  HTTP_AGENT: SHARED_HTTP_AGENT,
   HTTPS_AGENT: SHARED_HTTPS_AGENT,
   VISION_TIMEOUT_MS,
   DEFAULT_VISION_MAX_TOKENS,

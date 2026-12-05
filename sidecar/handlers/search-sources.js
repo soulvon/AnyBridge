@@ -1,7 +1,7 @@
 import http from 'node:http';
 import https from 'node:https';
 import { URL } from 'node:url';
-import { httpsAgentFor } from '../system-proxy.js';
+import { SHARED_HTTP_AGENT, SHARED_HTTPS_AGENT, httpAgentFor, httpsAgentFor } from '../system-proxy.js';
 
 const SEARCH_TIMEOUT_MS = 12000;
 
@@ -33,7 +33,9 @@ function requestText(url, { method = 'GET', headers = {}, body = '' } = {}) {
     }
     const lib = parsed.protocol === 'http:' ? http : https;
     const req = lib.request({
-      agent: parsed.protocol === 'https:' ? httpsAgentFor() : undefined,
+      agent: parsed.protocol === 'https:'
+        ? httpsAgentFor(SHARED_HTTPS_AGENT, parsed.hostname)
+        : httpAgentFor(SHARED_HTTP_AGENT, parsed.hostname),
       hostname: parsed.hostname,
       port: parsed.port || (parsed.protocol === 'https:' ? 443 : 80),
       path: `${parsed.pathname}${parsed.search}`,

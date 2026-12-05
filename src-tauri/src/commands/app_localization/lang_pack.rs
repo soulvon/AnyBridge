@@ -232,17 +232,12 @@ pub(super) fn install_language_pack(platform: &str) -> Result<bool, String> {
         unregister_extension(platform, LANG_PACK_EXTENSION_ID);
     }
 
-    // apply 是同步命令，语言包下载用 blocking 客户端；
-    // apply_system_proxy 只接受异步 ClientBuilder，这里手动接入系统代理
-    // （apply_system_proxy 内部同样只读 WinINET 注册表代理）。
-    let mut builder = reqwest::blocking::Client::builder()
-        .user_agent("AnyBridge-Desktop-Client")
-        .timeout(std::time::Duration::from_secs(60));
-    if let Some(proxy_url) = crate::commands::windows_user_proxy_url() {
-        if let Ok(proxy) = reqwest::Proxy::all(&proxy_url) {
-            builder = builder.proxy(proxy);
-        }
-    }
+    // apply 是同步命令，语言包下载用 blocking 客户端；复用统一全局出站代理策略
+    let builder = crate::commands::apply_blocking_system_proxy(
+        reqwest::blocking::Client::builder()
+            .user_agent("AnyBridge-Desktop-Client")
+            .timeout(std::time::Duration::from_secs(60)),
+    );
     let client = builder.build().map_err(|e| e.to_string())?;
 
     let ext_api = "https://open-vsx.org/api/ms-ceintl/vscode-language-pack-zh-hans";

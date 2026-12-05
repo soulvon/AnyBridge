@@ -306,17 +306,36 @@
 }
 
 /* ═══════ RESPONSIVE ═══════ */
-@media (max-width: 1100px) {
+@media (max-width: 1399px) and (min-width: 641px) {
   .topbar {
-    grid-template-columns: auto auto minmax(0, 1fr);
+    grid-template-columns: auto minmax(0, 1fr) auto;
     padding: 0 18px;
+    gap: 12px;
+  }
+  .tab-nav {
+    justify-self: center;
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 1220px) and (min-width: 641px) {
+  .tab-nav .tab-item {
+    min-width: 64px;
+    padding: 0 8px;
+    font-size: 12.5px;
+  }
+}
+
+@media (max-width: 1060px) and (min-width: 641px) {
+  .topbar {
+    padding: 0 14px;
     gap: 10px;
   }
   .tab-nav {
     justify-self: start;
-    margin: 0 10px;
+    margin: 0 6px;
   }
-  .tab-item { padding: 6px 10px; }
+  .tab-item { padding: 6px 8px; }
 }
 
 @media (max-width: 900px) {

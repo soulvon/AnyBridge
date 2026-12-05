@@ -101,6 +101,37 @@ async function navigateAndCheck(cdp, pageId, shotName, opts = {}) {
     );
   }
 
+  const layoutIssues = await cdp.evaluate(`(() => {
+    const errs = [];
+    const vis = (el) => el && el.getBoundingClientRect().width > 0 && getComputedStyle(el).display !== 'none';
+    const rLeft = document.querySelector('.topbar-left')?.getBoundingClientRect();
+    const rNav = document.querySelector('.tab-nav')?.getBoundingClientRect();
+    const rRight = document.querySelector('.topbar-right')?.getBoundingClientRect();
+    const rPill = document.getElementById('globalProxyStatusPill')?.getBoundingClientRect();
+    if (rLeft && rNav && rLeft.right > rNav.left + 1) errs.push('topbar-left overlaps tab-nav: ' + Math.round(rLeft.right) + ' > ' + Math.round(rNav.left));
+    if (rNav && rRight && rNav.right > rRight.left + 1) errs.push('tab-nav overlaps topbar-right: ' + Math.round(rNav.right) + ' > ' + Math.round(rRight.left));
+    if (rNav && rPill && rPill.width > 0 && rNav.right > rPill.left + 1) errs.push('tab-nav overlaps proxy pill: ' + Math.round(rNav.right) + ' > ' + Math.round(rPill.left));
+    const activePage = document.querySelector('.page.active');
+    if (activePage) {
+      const searchBox = activePage.querySelector('.model-map-search');
+      const nextBtn = activePage.querySelector('#modelMapSelectVisibleBtn, #antigravity-bulk-select-visible-btn, #cursor-bulk-select-visible-btn');
+      if (vis(searchBox) && vis(nextBtn)) {
+        const rs = searchBox.getBoundingClientRect();
+        const rb = nextBtn.getBoundingClientRect();
+        if (Math.abs(rs.top - rb.top) < 12 && rs.right > rb.left + 1) {
+          errs.push('search input overlaps bulk button: ' + Math.round(rs.right) + ' > ' + Math.round(rb.left));
+        }
+      }
+      const bulkIds = ['providerBulkDeleteBtn', 'modelMapBulkDeleteBtn', 'antigravity-bulk-remove-btn', 'cursor-bulk-remove-btn', 'proxyRoutesBulkEnableBtn'];
+      for (const bid of bulkIds) {
+        const b = activePage.querySelector('#' + bid);
+        if (b && !b.hidden) errs.push('bulk button should start hidden: ' + bid);
+      }
+    }
+    return errs;
+  })()`);
+  assert(layoutIssues.length === 0, `[${shotName}] 布局/渐进披露异常: ${layoutIssues.join('; ')}`);
+
   if (shotName) {
     await cdp.screenshot(path.join(SCREENSHOT_DIR, `${shotName}.png`));
   }
@@ -469,6 +500,55 @@ async function main() {
 
     await runStep('(f) #settings-modal >= 680px, Esc 关闭, [hidden] 防穿透', async () => {
       await checkSettingsModalAndHidden(cdp);
+    });
+
+    await runStep('(f2) Antigravity 增强插件弹窗紧凑列表 + 按需日志 + Esc 关闭', async () => {
+      await cdp.evaluate(`(async () => { await navigateTo('platform-antigravity'); })()`);
+      await sleep(240);
+      await cdp.evaluate(`(() => { document.getElementById('antigravityEnhanceBtn')?.click(); })()`);
+      await sleep(360);
+      const modalCheck = await cdp.evaluate(`(() => {
+        const modal = document.getElementById('antigravityEnhanceModal');
+        const container = modal?.querySelector('.antigravity-enhance-modal');
+        const scroll = document.getElementById('antigravityEnhanceListView');
+        const drawer = document.getElementById('antigravityEnhanceLogDrawer');
+        const hostTag = document.getElementById('antigravityEnhanceHostTag');
+        const cards = modal?.querySelectorAll('.enhance-card') || [];
+        const hasTags = modal?.querySelectorAll('.enhance-card-tags, .enhance-meta-line, .antigravity-enhance-foot').length || 0;
+        const rC = container ? container.getBoundingClientRect() : { width: 0 };
+        return {
+          active: modal?.classList.contains('active') || false,
+          width: Math.round(rC.width),
+          cardCount: cards.length,
+          drawerHidden: drawer ? drawer.hidden : false,
+          hostTagText: hostTag && !hostTag.hidden ? hostTag.textContent.trim() : '',
+          scrollOverflow: scroll ? (scroll.scrollWidth - scroll.clientWidth) : 0,
+          hasTags,
+        };
+      })()`);
+      assert(modalCheck.active, 'Antigravity 增强弹窗未打开');
+      assert(modalCheck.cardCount >= 5, `增强插件数量异常: ${modalCheck.cardCount}`);
+      assert(modalCheck.width <= 760 && modalCheck.width >= 560, `增强弹窗宽度不符合克制预期: ${modalCheck.width}px`);
+      assert(modalCheck.drawerHidden, '初始空日志时底部执行日志条应默认隐藏');
+      assert(modalCheck.hostTagText.includes('2.37.0'), `标题栏宿主版本号缺失: ${modalCheck.hostTagText}`);
+      assert(modalCheck.scrollOverflow <= 1, `增强弹窗列表横向溢出: ${modalCheck.scrollOverflow}px`);
+      assert(modalCheck.hasTags === 0, `弹窗内仍残留冗余标签/meta盒/页脚: ${modalCheck.hasTags}`);
+      await cdp.screenshot(path.join(SCREENSHOT_DIR, 'antigravity-enhance-modal.png'));
+
+      await cdp.setViewport(1120, 720);
+      await sleep(160);
+      await cdp.screenshot(path.join(SCREENSHOT_DIR, 'antigravity-enhance-modal-narrow.png'));
+      await cdp.setViewport(1600, 960);
+      await sleep(140);
+
+      await cdp.evaluate(`(() => { document.getElementById('antigravityEnhanceLogToggleBtn')?.click(); })()`);
+      await sleep(120);
+      const logVisible = await cdp.evaluate(`!document.getElementById('antigravityEnhanceLogDrawer')?.hidden`);
+      assert(logVisible, '点击日志按钮后日志抽屉未显示');
+      await cdp.pressKey('Escape');
+      await sleep(200);
+      const stillActive = await cdp.evaluate(`document.getElementById('antigravityEnhanceModal')?.classList.contains('active') || false`);
+      assert(!stillActive, '按 Escape 未关闭 Antigravity 增强弹窗');
     });
 
     const scrollRes = await runStep('(g) no scroll on click 交互防跳顶', async () => {

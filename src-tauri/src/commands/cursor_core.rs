@@ -344,6 +344,20 @@ where
     });
 }
 
+pub(crate) fn configured_control_port() -> u16 {
+    control_port()
+}
+
+pub(crate) async fn put_cursor_core_proxy_settings(payload: serde_json::Value) -> Result<(), String> {
+    core_request(
+        control_port(),
+        reqwest::Method::PUT,
+        "/__byok-api__/api/settings/proxy",
+        Some(payload),
+    )
+    .await
+}
+
 async fn core_request(
     port: u16,
     method: reqwest::Method,
@@ -351,6 +365,7 @@ async fn core_request(
     body: Option<serde_json::Value>,
 ) -> Result<(), String> {
     let client = reqwest::Client::builder()
+        .no_proxy()
         .timeout(Duration::from_secs(10))
         .build()
         .map_err(|error| error.to_string())?;
@@ -426,6 +441,7 @@ pub async fn cursor_enable(app: AppHandle) -> Result<CursorCoreStatus, String> {
     .map_err(|error| error.to_string())??;
     core_request(control_port(), reqwest::Method::PUT, "/__byok-api__/api/harness/cursor/enabled", Some(serde_json::json!({"enabled": true}))).await?;
     let state = app.state::<CursorCoreState>();
+    let _ = crate::commands::outbound_proxy::sync_outbound_proxy_to_cursor_core(state.inner()).await;
     let _ = sync_routes_impl(state.inner()).await;
     Ok(status(state.inner(), None))
 }

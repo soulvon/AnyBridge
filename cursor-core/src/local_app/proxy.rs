@@ -232,6 +232,16 @@ fn is_local_path(path: &str) -> bool {
             | "/aiserver.v1.AiService/KnowledgeBaseRemove"
             | "/aiserver.v1.AiService/WriteGitCommitMessage"
             | "/aiserver.v1.NetworkService/IsConnected"
+            // Cursor 控制面请求（对齐 haxsd-byok v1.9.0）：经由后端 NetworkClients 按全局代理
+            // 配置转发，避免 hudsucker 裸直连失败把 502 抛给会话。
+            | "/aiserver.v1.AnalyticsService/SubmitLogs"
+            | "/aiserver.v1.AnalyticsService/Batch"
+            | "/aiserver.v1.DashboardService/GetCliDownloadUrl"
+            | "/aiserver.v1.DashboardService/GetTeamAdminSettingsOrNotInTeam"
+            | "/aiserver.v1.DashboardService/GetManagedSkills"
+            | "/aiserver.v1.BackgroundComposerService/GetBackgroundComposerUserSettings"
+            | "/aiserver.v1.RepositoryService/FastRepoInitHandshakeV2"
+            | "/aiserver.v1.AiService/ServerTime"
             | "/aiserver.v1.AnalyticsService/BootstrapStatsig"
             | "/auth/full_stripe_profile"
             | "/auth/stripe_profile"
@@ -291,6 +301,14 @@ mod tests {
             "/aiserver.v1.DashboardService/GetEffectiveUserPlugins",
             "/aiserver.v1.DashboardService/GetUserPrivacyMode",
             "/agent.v1.AgentService/UpdateConversationMetadata",
+            "/aiserver.v1.AnalyticsService/SubmitLogs",
+            "/aiserver.v1.AnalyticsService/Batch",
+            "/aiserver.v1.DashboardService/GetCliDownloadUrl",
+            "/aiserver.v1.DashboardService/GetTeamAdminSettingsOrNotInTeam",
+            "/aiserver.v1.DashboardService/GetManagedSkills",
+            "/aiserver.v1.BackgroundComposerService/GetBackgroundComposerUserSettings",
+            "/aiserver.v1.RepositoryService/FastRepoInitHandshakeV2",
+            "/aiserver.v1.AiService/ServerTime",
         ] {
             assert!(is_local_path(path), "{path} must not reach Cursor upstream");
         }

@@ -34,9 +34,18 @@ function antigravityUpdateBulkActionButtons() {
   const count = _antigravitySelectedSet.size;
   const selectAll = document.getElementById('antigravitySelectAll');
   const visible = antigravityGetFilteredList();
+  const configs = Array.isArray(providerStore?.antigravityConfigs) ? providerStore.antigravityConfigs : [];
+  const showVisionCol = (modelMapStore?.visionModels?.imageModels?.length || 0) > 0
+    || configs.some(c => c.useThirdPartyVision === true);
+  const table = document.getElementById('antigravity-model-table');
+  if (table) table.classList.toggle('is-vision-col-hidden', !showVisionCol);
 
   if (selectAll) {
     selectAll.checked = visible.length > 0 && visible.every(m => _antigravitySelectedSet.has(m.id));
+  }
+  const selectVisibleBtn = document.getElementById('antigravity-bulk-select-visible-btn');
+  if (selectVisibleBtn) {
+    selectVisibleBtn.disabled = visible.length === 0;
   }
 
   const enableBtn = document.getElementById('antigravity-bulk-enable-btn');
@@ -44,10 +53,10 @@ function antigravityUpdateBulkActionButtons() {
   const visionBtn = document.getElementById('antigravity-bulk-vision-btn');
   const removeBtn = document.getElementById('antigravity-bulk-remove-btn');
 
-  if (enableBtn) enableBtn.disabled = count === 0;
-  if (disableBtn) disableBtn.disabled = count === 0;
-  if (visionBtn) visionBtn.disabled = count === 0;
-  if (removeBtn) removeBtn.disabled = count === 0;
+  if (enableBtn) { enableBtn.disabled = count === 0; enableBtn.hidden = count === 0; }
+  if (disableBtn) { disableBtn.disabled = count === 0; disableBtn.hidden = count === 0; }
+  if (visionBtn) { visionBtn.disabled = count === 0; visionBtn.hidden = count === 0 || !showVisionCol; }
+  if (removeBtn) { removeBtn.disabled = count === 0; removeBtn.hidden = count === 0; }
 }
 
 async function antigravityToggleThirdPartyVision(id, checked) {

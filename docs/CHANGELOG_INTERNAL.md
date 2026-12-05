@@ -9,6 +9,19 @@
 > - `CHANGELOG.md`：一屏能读完、用户能看懂、只讲"你会得到什么"。一个版本 2-4 条。
 > - 本文件：可以写 `hudsucker=debug`、`passthroughParams`、栈追踪、判据与测试名。
 
+## v1.1.23（全局出站代理三端贯通、Cursor 同名路由防重与界面降噪）
+
+- **全局出站代理三端贯通与 Cursor BYOK 翻墙修复**：
+  1. **根因**：① `cursor-core` 在 Windows 系统代理启用且 `ProxyOverride` 含 `127.*`/`<local>` 时，reqwest 忽略通配段把发往本机网关 `http://127.0.0.1:7450` 的请求劫持进 VPN 代理；② `sidecar` 原先把 `socks=` 强拼为 `http://` 且无原生 SOCKS5/认证支持；③ `src-tauri` 未启用 `reqwest` `socks` 特性且多处本地回环请求缺 `.no_proxy()`；④ `cursor-core` 缓存客户端在运行期开关 VPN 不刷新，且 8 条控制面路径由 `hudsucker` 裸直连公网致 502。
+  2. **Sidecar（`sidecar/lib/proxy-agents.js`、`sidecar/system-proxy.js` 及 9 处上游调用方）**：实现零依赖 HTTP/HTTPS/SOCKS5/SOCKS5h 代理隧道与认证（RFC 1928/1929、IPv4/IPv6 `ATYP=0x04` 与远程解析 `ATYP=0x03`、TLS 透传与提前 EOF 保护），热读 `byok-config.json` 的 `UPSTREAM_PROXY_MODE`/`UPSTREAM_PROXY_URL`，统一 `ProxyOverride` 与回环绕过；`custom` 模式保持 fail-closed，仅 `system` 模式支持双栈探活降级直连。
+  3. **Rust `src-tauri`（`src-tauri/src/commands/outbound_proxy.rs`、`Cargo.toml`、`cursor_core.rs`、`probe_conn.rs` 等）**：启用 `reqwest` `socks` 特性，新增统一全局出站代理管理与 `get_outbound_proxy_settings`/`set_outbound_proxy_settings` 命令（含自指端口校验、URL 凭据百分号解码与热同步 `cursor-core`），全部本地回环客户端补齐 `.no_proxy()`，连接测试报错附带脱敏代理诊断摘要；UI 设置页新增「网络代理」面板（`ui-src/partials/modals/settings-modal.html`、`ui/assets/scripts/runtime/outbound-proxy.js`）。
+  4. **Rust `cursor-core`（`cursor-core/src/network.rs`、`network/system_proxy.rs`、`app.rs`、`api/cursor/proxy.rs`、`local_app/proxy.rs`、`provider/router.rs`）**：`provider_client_for` 对回环网关强制 `.no_proxy()`；修复 `reqwest 0.12` SOCKS5 忽略 `Proxy::basic_auth()` 缺陷（改为内嵌 URL 凭据）；对齐 `haxsd-byok v1.9.0` 增加 `ProxyMode::Direct`、5 秒 `watch_system_proxy` 轮询、`OutboundClient::cursor` + `rebuild_after` 及 8 条控制面路径收口。
+- **Cursor 添加跨供应商同名模型重复 ID 自锁修复（`src-tauri/src/commands/proxy_routes/{mod,normalize_and_sync}.rs`、`cursor_models/{mod,commands}.rs`、`ui/assets/scripts/platforms/cursor_add.js`）**：
+  1. **根因**：`cursor_add_models` 在已有其他供应商占用同名 `route.id` 时直接拿裸 `model_id` 新建 `ProxyRoute` 且绕开 `validate_routes` 裸调 `write_routes` 落盘，写出两条重复 ID 导致 `proxy-routes.json` 全面自锁；`cursor_list_provider_models` 吞错误报未添加，且仅改 `route.id` 不同步 `exposedModelId` 会令 `cursor-core` 转发网关串台或 404。
+  2. **修复**：抽出 `proxy_routes::allocate_unique_route_id` 对齐前端 `rename-modal.js` 自动避让为 `{model}({provider})`（递增 `-2`/`-3` 兜底）；`cursor_add_models` 经 `spawn_blocking` + `store_io::update_proxy_routes` 事务落盘并将 `binding.exposed_model_id` 对齐最终 `route.id`（复用路由自动补齐 `openai` 格式）；`write_routes_to_unlocked` 强制 `validate_routes(routes)?`；`salvage_routes_with_providers` 对不同上游目标的同名冲突保留原 `uid` 无损改名并同步更新 `cursor-models.json`；前端打开 Cursor 添加页遇历史冲突自动触发无损修复。
+- **界面降噪优化**：按需隐藏未配置第三方视觉模型时的「图片理解」列与无勾选时的批量操作栏，增强弹窗标签分组，增强插件主卡片去噪与空日志抽屉自动隐藏。
+- **验证与门控**：新增 `docs/pitfalls.json` 第 103–106 条及 `scripts/lib/key-features/regression-and-agent.mjs` 回归断言；通过 `sidecar/system-proxy.test.js`（9/9）、`src-tauri` 全部单测（含 5 项新增红-绿测试与 5 项出站代理测试）、`cursor-core` 全量单元与集成测试（156 单元 + 全部集成套件）、真实隔离 `Cursor.exe` + `FlClash` HTTP/SOCKS5 两轮端到端对话实测、`ui-browser-regression.mjs`（9/9）与全量 `npm run verify`。
+
 ## v1.1.22（GitHub 镜像测速首块化与下载压缩包 EOCD 完整性门控）
 
 - **根因定位**：

@@ -568,6 +568,7 @@ pub(super) fn patch_cpamp_management_html(runtime_dir: &Path, admin_key: &str) -
     // 从 CPAMP 获取内嵌的 management.html（带重试，等待 CPAMP HTTP 就绪）
     let url = format!("http://127.0.0.1:{}/management.html", CPAMP_PORT);
     let client = reqwest::blocking::Client::builder()
+        .no_proxy()
         .timeout(Duration::from_secs(5))
         .build()
         .map_err(|e| format!("创建 HTTP 客户端失败: {}", e))?;

@@ -340,11 +340,14 @@ test('antigravity_enhance 双端独立弹窗、原项目命名、四卡分级冲
   assert.ok(desktopHtml.includes('antigravity-codex-theme'), '应显示 antigravity-codex-theme 原始项目名');
   assert.ok(desktopHtml.includes('chuanban-antigravity-theme-patch'), '应显示船板原始项目名');
   assert.ok(desktopHtml.includes('antigravity-minimal-theme'), '应显示 antigravity-minimal-theme 原始项目名');
-  assert.ok(desktopHtml.includes('enhance-conflict-item is-exclusive'), '未装互斥主题卡片应展示硬互斥提醒条');
-  assert.ok(desktopHtml.includes('enhance-conflict-item is-overlap is-compact'), '存在功能重叠的未装卡片应展示紧凑重叠提醒条');
-  assert.ok(desktopHtml.includes('已安装 antigravity-codex-theme'), '未装互斥主题时应提示切换会先自动卸载已装主题');
-  assert.ok(desktopHtml.includes('GitHub 详情'), '卡片应提供站内查看 GitHub 详情入口');
-  assert.ok(desktopHtml.includes('内置汉化'), 'antigravity-context-viewer 卡片应标明内置汉化能力');
+  const hostTag = dom.window.document.getElementById('antigravityEnhanceHostTag');
+  assert.ok(hostTag && !hostTag.hidden && hostTag.textContent.includes('2.34.0'), '弹窗标题栏应统一展示宿主 Antigravity 版本');
+  assert.ok(desktopHtml.includes('enhance-inline-note') && desktopHtml.includes('antigravity-codex-theme'), '未装互斥主题卡片应展示安静的替换行内提示');
+  assert.equal(desktopHtml.includes('enhance-conflict-item'), false, '主列表卡片应保持克制，不堆叠刺眼冲突边框块');
+  assert.equal(desktopHtml.includes('enhance-card-tags'), false, '主列表卡片不再堆叠冗余营销标签');
+  assert.equal(desktopHtml.includes('enhance-meta-line'), false, '主列表卡片不再每张重复渲染灰色版本宿主盒子');
+  assert.ok(desktopHtml.includes('openAntigravityEnhanceDetail') && desktopHtml.includes('详情'), '卡片应提供站内查看 GitHub 详情入口');
+  assert.ok(desktopHtml.includes('内置官方界面汉化切换'), 'antigravity-context-viewer 卡片应标明内置汉化能力');
   assert.equal(desktopHtml.includes('Antigravity-Chinese-Localization'), false, 'Antigravity 弹窗不应再出现独立汉化卡片');
   assert.equal(desktopHtml.includes('上下文与多账号看板'), false, '不得回退为自定义功能名称');
 
@@ -418,16 +421,25 @@ test('antigravity_enhance 双端独立弹窗、原项目命名、四卡分级冲
   assert.equal(detailDialog.innerHTML.includes('javascript:alert'), false, '在线 HTML 清洗器必须剥离危险链接协议');
   assert.equal(detailDialog.innerHTML.includes('octicon'), false, '在线 HTML 清洗器应移除 GitHub 空锚点图标');
 
+  // 1.5c 未装互斥主题打开详情弹窗时，仍完整保留硬互斥与功能重叠警示块
+  sandbox.openAntigravityEnhanceDetail('chuanban-antigravity-theme-patch');
+  await new Promise((r) => setTimeout(r, 15));
+  assert.ok(detailDialog.innerHTML.includes('enhance-conflict-item is-exclusive'), '详情弹窗应保留未装互斥主题的硬互斥警示块');
+  assert.ok(detailDialog.innerHTML.includes('已安装 antigravity-codex-theme'), '详情弹窗应说明自动卸载已装主题');
+
   // 按 Escape 仅关闭叠层详情弹窗，底层插件列表保持打开
   dom.window.document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   assert.equal(detailModal.classList.contains('active'), false, '按 Escape 应关闭叠层详情弹窗');
   assert.ok(hubModalOverlay.classList.contains('active'), '关闭叠层详情弹窗不得误关底层插件列表');
   hubModalOverlay.classList.remove('active');
 
-  // 1.6 底部执行日志抽屉默认收起，可手动切换展开
+  // 1.6 底部执行日志抽屉在无日志活动时整体隐藏，按需手动切换展开
+  const logDrawer = dom.window.document.getElementById('antigravityEnhanceLogDrawer');
   const logEl = dom.window.document.getElementById('antigravityEnhanceLog');
+  assert.equal(logDrawer.hidden, true, '空日志时日志抽屉应整体隐藏');
   assert.equal(logEl.hidden, true, '日志区默认应折叠收起，避免挤占卡片空间');
   sandbox.toggleAntigravityEnhanceLog('antigravity');
+  assert.equal(logDrawer.hidden, false, '点击日志按钮后日志抽屉应显现');
   assert.equal(logEl.hidden, false, '点击日志栏后应展开日志内容');
   sandbox.toggleAntigravityEnhanceLog('antigravity');
   assert.equal(logEl.hidden, true, '再次点击应折叠日志内容');

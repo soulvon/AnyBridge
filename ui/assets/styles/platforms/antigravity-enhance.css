@@ -27,17 +27,24 @@
   font-size: 12px;
   font-weight: 700;
   line-height: 1;
-  color: var(--accent);
-  background: rgba(var(--accent-rgb), 0.14);
+  color: var(--text-secondary);
+  background: var(--bg-input);
+  border: 1px solid var(--border);
 }
 
-/* ─── 弹窗主骨架：严格三段式 Flex，杜绝列表与日志区相互压扁穿模 ─── */
+.platform-enhance-action-btn.is-active .enhance-entry-count {
+  color: var(--button-on-solid);
+  background: var(--accent);
+  border-color: transparent;
+}
+
+/* ─── 弹窗主骨架：克制宽度、内容驱动高度、按需出现日志抽屉 ─── */
 #antigravityEnhanceModal .antigravity-enhance-modal,
 #antigravityIdeEnhanceModal .antigravity-enhance-modal {
-  width: min(960px, calc(100vw - 48px));
-  max-width: 960px;
-  height: min(88vh, 720px);
-  max-height: 90vh;
+  width: min(740px, calc(100vw - 48px));
+  max-width: 740px;
+  height: auto;
+  max-height: min(90vh, 690px);
   padding: 0;
   border-radius: var(--radius-xl, 14px);
   overflow: hidden;
@@ -47,8 +54,8 @@
 
 #antigravityEnhanceModal .antigravity-enhance-modal.is-single,
 #antigravityIdeEnhanceModal .antigravity-enhance-modal.is-single {
-  width: min(680px, calc(100vw - 48px));
-  max-width: 680px;
+  width: min(640px, calc(100vw - 48px));
+  max-width: 640px;
   height: auto;
 }
 
@@ -59,7 +66,7 @@
   justify-content: space-between;
   gap: 16px;
   margin: 0;
-  padding: 15px 22px;
+  padding: 13px 20px;
   border-bottom: 1px solid var(--border);
 }
 
@@ -71,16 +78,16 @@
 }
 
 .antigravity-enhance-head-icon {
-  width: 36px;
-  height: 36px;
+  width: 34px;
+  height: 34px;
   flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: center;
   border-radius: var(--radius-md, 8px);
   color: var(--accent);
-  background: rgba(var(--accent-rgb), 0.10);
-  border: 1px solid rgba(var(--accent-rgb), 0.16);
+  background: var(--bg-input);
+  border: 1px solid var(--border);
 }
 
 .antigravity-enhance-head-copy {
@@ -88,6 +95,10 @@
 }
 
 .antigravity-enhance-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
   font-size: 15px;
   font-weight: 700;
   line-height: 1.3;
@@ -95,8 +106,27 @@
   letter-spacing: -0.01em;
 }
 
+.enhance-host-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: var(--radius-xs, 5px);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--text-secondary);
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+}
+
+.enhance-host-tag.is-missing {
+  color: var(--danger);
+  border-color: rgba(212, 61, 61, 0.25);
+}
+
 .antigravity-enhance-subtitle {
-  margin: 2px 0 0;
+  margin: 3px 0 0;
   font-size: 12px;
   line-height: 1.45;
   color: var(--text-muted);
@@ -105,8 +135,24 @@
 .antigravity-enhance-head-right {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex: 0 0 auto;
+}
+
+.antigravity-enhance-head-btn {
+  height: 30px;
+  min-height: 30px;
+  min-width: auto;
+  padding: 0 10px;
+  border-radius: var(--radius-md, 8px);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.antigravity-enhance-head-log-btn.is-active {
+  background: var(--bg-input);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
 }
 
 .antigravity-enhance-close {
@@ -150,7 +196,7 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  padding: 14px 20px;
+  padding: 12px 20px;
   scrollbar-color: auto;
 }
 
@@ -181,20 +227,14 @@
 }
 
 .antigravity-enhance-list {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  align-items: stretch;
-}
-
-.antigravity-enhance-list.is-single {
-  grid-template-columns: minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .enhance-loading-state,
 .enhance-error-state {
-  grid-column: 1 / -1;
-  min-height: 220px;
+  min-height: 180px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -211,13 +251,13 @@
   background: rgba(212, 61, 61, 0.04);
 }
 
-/* ─── 插件卡片：紧凑清晰的 4 段节奏 ─── */
+/* ─── 插件水平行：左侧图标 + 中央说明 + 右侧克制操作 ─── */
 .enhance-card {
   display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 13px 15px;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 11px 15px;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg, 12px);
   background: var(--bg-card);
@@ -235,27 +275,22 @@
 }
 
 .enhance-card-main {
+  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-}
-
-.enhance-card-head {
-  display: flex;
-  gap: 11px;
-  align-items: flex-start;
+  gap: 4px;
   min-width: 0;
 }
 
 .enhance-card-icon {
-  width: 36px;
-  height: 36px;
+  width: 34px;
+  height: 34px;
+  margin-top: 1px;
   flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 9px;
+  border-radius: 8px;
   color: var(--accent);
   background: var(--bg-input);
   border: 1px solid var(--border);
@@ -279,16 +314,11 @@
   border-color: rgba(212, 61, 61, 0.22);
 }
 
-.enhance-card-head-body {
-  min-width: 0;
-  flex: 1;
-}
-
 .enhance-card-title-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px 8px;
   min-width: 0;
 }
 
@@ -319,11 +349,18 @@
   color: var(--accent);
 }
 
+.enhance-card-ver {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
 .enhance-badge {
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
-  padding: 1px 8px;
+  padding: 1px 7px;
   border-radius: var(--radius-pill, 999px);
   font-size: 12px;
   font-weight: 600;
@@ -349,69 +386,22 @@
 }
 
 .enhance-card-desc {
-  margin: 4px 0 0;
+  margin: 0;
   font-size: 12.5px;
   line-height: 1.5;
   color: var(--text-secondary);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
 }
 
-.enhance-card-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-
-.enhance-tag {
-  padding: 1px 7px;
-  border-radius: var(--radius-xs, 5px);
+.enhance-inline-note {
   font-size: 12px;
-  line-height: 1.5;
-  color: var(--text-muted);
-  background: var(--bg-input);
-  border: 1px solid var(--border);
-}
-
-.enhance-meta-line {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 10px;
-  padding: 6px 10px;
-  border-radius: var(--radius-md, 8px);
-  background: var(--bg-input);
-  font-size: 12px;
-  line-height: 1.4;
-}
-
-.enhance-meta-entry {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-}
-
-.enhance-meta-label {
+  line-height: 1.45;
   color: var(--text-muted);
 }
 
-.enhance-meta-val {
+.enhance-inline-note code {
   font-family: var(--font-mono);
-  font-weight: 600;
-  color: var(--text-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.enhance-meta-sep {
-  width: 1px;
-  height: 11px;
-  background: var(--border-strong);
-  flex: 0 0 auto;
+  font-size: 12px;
+  color: var(--text-secondary);
 }
 
 .enhance-update-pill {
@@ -419,6 +409,7 @@
   align-items: center;
   padding: 0 6px;
   border-radius: var(--radius-pill, 999px);
+  font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 600;
   color: var(--accent-warm);
@@ -536,55 +527,33 @@
   word-break: break-word;
 }
 
-/* ─── 卡片底部操作区：摆脱全局 min-width:84px 撑宽 ─── */
+/* ─── 卡片右侧操作区：零分割线紧致对齐 ─── */
 .enhance-card-actions {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border);
+  justify-content: flex-end;
+  gap: 6px;
+  padding-top: 2px;
 }
 
-.enhance-card-actions-left,
 .enhance-card-actions-main {
   display: flex;
   align-items: center;
   gap: 6px;
-  flex-wrap: wrap;
 }
 
-.enhance-card-actions-main {
-  margin-left: auto;
-}
-
-.enhance-repo-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 32px;
-  padding: 0 10px;
-  border-radius: var(--radius-md, 8px);
-  border: 1px solid var(--border);
+.antigravity-enhance-modal .enhance-detail-link-btn {
+  border-color: transparent;
   background: transparent;
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: border-color var(--duration-fast, 120ms) var(--ease, ease),
-    color var(--duration-fast, 120ms) var(--ease, ease),
-    background var(--duration-fast, 120ms) var(--ease, ease);
+  color: var(--text-muted);
+  padding: 0 8px;
 }
 
-.enhance-repo-btn:hover {
-  border-color: var(--border-strong);
+.antigravity-enhance-modal .enhance-detail-link-btn:hover {
   background: var(--bg-hover);
   color: var(--text-primary);
-}
-
-.enhance-repo-btn.is-open svg {
-  transform: rotate(180deg);
+  border-color: transparent;
 }
 
 .antigravity-enhance-modal .btn-primary,
@@ -600,6 +569,11 @@
   align-items: center;
   justify-content: center;
   gap: 5px;
+  white-space: nowrap;
+}
+
+.antigravity-enhance-log-drawer[hidden] {
+  display: none !important;
 }
 
 /* ─── 底部可折叠执行日志抽屉：固定占位永不遮挡卡片 ─── */
@@ -704,54 +678,34 @@
   scrollbar-color: auto;
 }
 
-.antigravity-enhance-foot {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 11px 22px;
-  border-top: 1px solid var(--border);
-}
-
-.antigravity-enhance-foot-note {
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
-.antigravity-enhance-foot-actions {
-  display: flex;
-  gap: 8px;
-  flex-shrink: 0;
-}
-
 @media (max-width: 780px) {
   #antigravityEnhanceModal .antigravity-enhance-modal,
   #antigravityIdeEnhanceModal .antigravity-enhance-modal {
     width: calc(100vw - 24px);
-    height: 92vh;
-    max-height: 92vh;
+    max-height: 90vh;
   }
 
   .antigravity-enhance-head,
   .antigravity-enhance-scroll,
   .enhance-detail-topbar,
-  .enhance-detail-scroll,
-  .antigravity-enhance-foot {
+  .enhance-detail-scroll {
     padding-left: 14px;
     padding-right: 14px;
   }
 
-  .antigravity-enhance-list {
-    grid-template-columns: 1fr;
+  .antigravity-enhance-head {
+    flex-wrap: wrap;
+    gap: 10px;
   }
 
-  .antigravity-enhance-foot {
+  .enhance-card {
     flex-direction: column;
-    align-items: stretch;
+    gap: 10px;
   }
 
-  .antigravity-enhance-foot-actions {
+  .enhance-card-actions {
+    width: 100%;
     justify-content: flex-end;
+    padding-top: 0;
   }
 }

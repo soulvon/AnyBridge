@@ -54,7 +54,9 @@ const ENHANCE_APPS = {
     modalId: 'antigravityEnhanceModal',
     listViewId: 'antigravityEnhanceListView',
     listId: 'antigravityEnhanceList',
+    hostTagId: 'antigravityEnhanceHostTag',
     logDrawerId: 'antigravityEnhanceLogDrawer',
+    logToggleBtnId: 'antigravityEnhanceLogToggleBtn',
     logPreviewId: 'antigravityEnhanceLogPreview',
     logId: 'antigravityEnhanceLog',
     refreshBtnId: 'antigravityEnhanceRefreshBtn'
@@ -63,7 +65,9 @@ const ENHANCE_APPS = {
     modalId: 'antigravityIdeEnhanceModal',
     listViewId: 'antigravityIdeEnhanceListView',
     listId: 'antigravityIdeEnhanceList',
+    hostTagId: 'antigravityIdeEnhanceHostTag',
     logDrawerId: 'antigravityIdeEnhanceLogDrawer',
+    logToggleBtnId: 'antigravityIdeEnhanceLogToggleBtn',
     logPreviewId: 'antigravityIdeEnhanceLogPreview',
     logId: 'antigravityIdeEnhanceLog',
     refreshBtnId: 'antigravityIdeEnhanceRefreshBtn'
@@ -163,6 +167,31 @@ function buildEnhanceConflictCalloutsHtml(items, item, etFn, density = 'compact'
   const installed = Boolean(item?.installed);
   const blocks = [];
 
+  if (density === 'compact') {
+    if (exclusive.length) {
+      const peers = exclusive.map((e) => e.peerId).join(', ');
+      if (installed) {
+        const tag = etFn('agEnhance.conflictBadgeActiveExclusive');
+        const text = `${etFn('agEnhance.conflictInstalledExclusivePrefix')}${peers}${etFn('agEnhance.conflictInstalledExclusiveSuffix')}`;
+        blocks.push(
+          `<div class="enhance-conflict-item is-exclusive is-compact"><span class="enhance-conflict-pill">${enhanceEscape(tag)}</span><span class="enhance-conflict-copy">${enhanceEscape(text)}</span></div>`
+        );
+      } else {
+        blocks.push(
+          `<div class="enhance-inline-note">${enhanceEscape(etFn('agEnhance.installConflictInlinePrefix'))}<code>${enhanceEscape(peers)}</code></div>`
+        );
+      }
+    } else if (installed && overlap.length) {
+      const peers = overlap.map((e) => e.peerId).join(' / ');
+      const tip = overlap.length === 1
+        ? resolveEnhanceConflictReason(overlap[0], etFn)
+        : etFn('agEnhance.conflictCompactMultiHint');
+      const copy = `${etFn('agEnhance.conflictOverlapPrefix')}${peers}${etFn('agEnhance.conflictCompactOverlapSuffix')}`;
+      blocks.push(`<div class="enhance-inline-note" title="${enhanceEscape(tip)}">${enhanceEscape(copy)}</div>`);
+    }
+    return blocks.join('');
+  }
+
   for (const entry of exclusive) {
     const tag = etFn(installed ? 'agEnhance.conflictBadgeActiveExclusive' : 'agEnhance.conflictBadgeExclusive');
     const text = installed
@@ -174,28 +203,14 @@ function buildEnhanceConflictCalloutsHtml(items, item, etFn, density = 'compact'
   }
 
   if (overlap.length) {
-    if (density === 'compact') {
-      if (!exclusive.length) {
-        const peers = overlap.map((e) => e.peerId).join(' / ');
-        const tag = etFn(installed ? 'agEnhance.conflictBadgeCoexist' : 'agEnhance.conflictBadgeOverlap');
-        const tip = overlap.length === 1
-          ? resolveEnhanceConflictReason(overlap[0], etFn)
-          : etFn('agEnhance.conflictCompactMultiHint');
-        const copy = `${etFn('agEnhance.conflictOverlapPrefix')}${peers}${etFn('agEnhance.conflictCompactOverlapSuffix')}`;
-        blocks.push(
-          `<div class="enhance-conflict-item ${installed ? 'is-coexist' : 'is-overlap'} is-compact" title="${enhanceEscape(tip)}"><span class="enhance-conflict-pill">${enhanceEscape(tag)}</span><span class="enhance-conflict-copy">${enhanceEscape(copy)}</span></div>`
-        );
-      }
-    } else {
-      for (const entry of overlap) {
-        const reason = resolveEnhanceConflictReason(entry, etFn);
-        const tag = etFn(installed ? 'agEnhance.conflictBadgeCoexist' : 'agEnhance.conflictBadgeOverlap');
-        const prefix = etFn(installed ? 'agEnhance.conflictCoexistPrefix' : 'agEnhance.conflictOverlapPrefix');
-        const copy = reason ? `${prefix}${entry.peerId}${etFn('agEnhance.conflictReasonSep')}${reason}` : `${prefix}${entry.peerId}`;
-        blocks.push(
-          `<div class="enhance-conflict-item ${installed ? 'is-coexist' : 'is-overlap'}"><span class="enhance-conflict-pill">${enhanceEscape(tag)}</span><span class="enhance-conflict-copy">${enhanceEscape(copy)}</span></div>`
-        );
-      }
+    for (const entry of overlap) {
+      const reason = resolveEnhanceConflictReason(entry, etFn);
+      const tag = etFn(installed ? 'agEnhance.conflictBadgeCoexist' : 'agEnhance.conflictBadgeOverlap');
+      const prefix = etFn(installed ? 'agEnhance.conflictCoexistPrefix' : 'agEnhance.conflictOverlapPrefix');
+      const copy = reason ? `${prefix}${entry.peerId}${etFn('agEnhance.conflictReasonSep')}${reason}` : `${prefix}${entry.peerId}`;
+      blocks.push(
+        `<div class="enhance-conflict-item ${installed ? 'is-coexist' : 'is-overlap'}"><span class="enhance-conflict-pill">${enhanceEscape(tag)}</span><span class="enhance-conflict-copy">${enhanceEscape(copy)}</span></div>`
+      );
     }
   }
 
@@ -243,6 +258,85 @@ function buildEnhanceInstallConfirmText(items, item, etFn) {
   return sections.join('\n\n');
 }
 
+function antigravityEnhanceBadge(text, tone) {
+  const cls = tone === 'ok' ? 'ok' : tone === 'warn' ? 'warn' : tone === 'bad' ? 'bad' : '';
+  return `<span class="enhance-badge ${cls}">${enhanceEscape(text)}</span>`;
+}
+
+function antigravityEnhanceCard(opts, { expanded = false, etFn } = {}) {
+  const {
+    id, icon = 'extension', tone = 'muted', title, badge = '', versionText = '', updatePill = '', desc = '',
+    introItems = [], scopeNote = '', conflictHtml = '', detail = '', repo = '', actions = ''
+  } = opts || {};
+  const titleHtml = repo
+    ? `<button type="button" class="enhance-card-title-btn" data-action="openAntigravityEnhanceDetail" data-arg="${enhanceEscape(id)}" data-pass-this title="${enhanceEscape(etFn('agEnhance.viewDetailTitle'))}">${enhanceEscape(title)}</button>`
+    : `<h3 class="enhance-card-title">${enhanceEscape(title)}</h3>`;
+  const detailBtn = repo
+    ? `<button type="button" class="btn-ghost secondary enhance-detail-link-btn" data-action="openAntigravityEnhanceDetail" data-arg="${enhanceEscape(id)}" data-pass-this title="${enhanceEscape(etFn('agEnhance.viewDetailBtn'))}">${enhanceEscape(etFn('agEnhance.detailBtn'))}</button>`
+    : (introItems.length
+      ? `<button type="button" class="btn-ghost secondary enhance-detail-link-btn${expanded ? ' is-open' : ''}" data-action="toggleAntigravityEnhanceIntro" data-arg="${enhanceEscape(id)}" data-pass-this aria-expanded="${String(expanded)}">${enhanceEscape(etFn('agEnhance.introToggle'))}</button>`
+      : '');
+  const introHtml = !repo && expanded && introItems.length
+    ? `<div class="enhance-card-intro"><ul>${introItems.map((line) => `<li>${enhanceEscape(line)}</li>`).join('')}</ul></div>`
+    : '';
+
+  return `
+    <article class="enhance-card${detail ? ' has-issue' : ''}">
+      <div class="enhance-card-icon tone-${tone}">${antigravityEnhanceIcon(icon, 18)}</div>
+      <div class="enhance-card-main">
+        <div class="enhance-card-title-row">
+          ${titleHtml}
+          ${versionText ? `<span class="enhance-card-ver">${enhanceEscape(versionText)}</span>` : ''}
+          ${updatePill ? `<span class="enhance-update-pill">${enhanceEscape(updatePill)}</span>` : ''}
+          ${badge ? antigravityEnhanceBadge(badge, tone) : ''}
+        </div>
+        <p class="enhance-card-desc">${enhanceEscape(desc)}</p>
+        ${scopeNote ? `<div class="enhance-inline-note">${enhanceEscape(scopeNote)}</div>` : ''}
+        ${conflictHtml}
+        ${introHtml}
+        ${detail ? `<div class="enhance-card-detail">${enhanceEscape(detail)}</div>` : ''}
+      </div>
+      <div class="enhance-card-actions">
+        ${detailBtn}
+        <div class="enhance-card-actions-main">${actions}</div>
+      </div>
+    </article>`;
+}
+
+function buildLocalizationActionsHtml(installed, localized, showUpdateCheck = false, etFn = globalThis.et) {
+  return [
+    `<button type="button" class="btn-primary" data-action="applyAntigravityEnhanceLocalization" data-pass-this${!installed ? ' disabled' : ''}>${enhanceEscape(localized ? etFn('agEnhance.locReapply') : etFn('agEnhance.locApply'))}</button>`,
+    showUpdateCheck
+      ? `<button type="button" class="btn-ghost secondary" data-action="checkAntigravityEnhanceLocUpdate" data-pass-this>${enhanceEscape(etFn('agEnhance.locUpdateBtn'))}</button>`
+      : '',
+    localized
+      ? `<button type="button" class="btn-ghost danger" data-action="restoreAntigravityEnhanceLocalization" data-pass-this>${enhanceEscape(etFn('agEnhance.locRestore'))}</button>`
+      : ''
+  ].join('');
+}
+
+function buildItemActionsHtml(item, showUpdateCheck = false, etFn = globalThis.et) {
+  const installed = Boolean(item.installed);
+  const compatible = item.compatible !== false;
+  const hasUpdate = Boolean(item.hasUpdate && item.latestVersion);
+  const primaryCls = installed && !hasUpdate ? 'btn-ghost secondary' : 'btn-primary';
+  let primaryLabel = etFn('agEnhance.install');
+  if (installed && hasUpdate) primaryLabel = `${etFn('agEnhance.updateToPrefix')}v${item.latestVersion}`;
+  else if (installed) primaryLabel = etFn('agEnhance.reinstallShort');
+
+  return [
+    compatible
+      ? `<button type="button" class="${primaryCls}" data-action="installAntigravityEnhance" data-arg="${enhanceEscape(item.id)}" data-pass-this>${enhanceEscape(primaryLabel)}</button>`
+      : `<button type="button" class="btn-primary" disabled title="${enhanceEscape(etFn('agEnhance.incompatibleTitle'))}">${enhanceEscape(etFn('agEnhance.unavailable'))}</button>`,
+    showUpdateCheck
+      ? `<button type="button" class="btn-ghost secondary" data-action="checkAntigravityEnhanceUpdate" data-arg="${enhanceEscape(item.id)}" data-pass-this>${enhanceEscape(etFn('agEnhance.checkUpdateBtn'))}</button>`
+      : '',
+    installed
+      ? `<button type="button" class="btn-ghost danger" data-action="uninstallAntigravityEnhance" data-arg="${enhanceEscape(item.id)}" data-pass-this>${enhanceEscape(etFn('agEnhance.uninstall'))}</button>`
+      : ''
+  ].join('');
+}
+
 Object.assign(globalThis, {
   LOC_UPSTREAM_REPO,
   ANTIGRAVITY_ENHANCE_CATALOG,
@@ -256,6 +350,10 @@ Object.assign(globalThis, {
   CONFLICT_REASON_I18N_KEYS,
   enhanceEscape,
   antigravityEnhanceIcon,
+  antigravityEnhanceBadge,
+  antigravityEnhanceCard,
+  buildLocalizationActionsHtml,
+  buildItemActionsHtml,
   resolveEnhanceConflictReason,
   collectActiveEnhanceConflicts,
   buildEnhanceConflictCalloutsHtml,

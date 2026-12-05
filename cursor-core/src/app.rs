@@ -26,6 +26,7 @@ pub struct App {
     registry: TransportRegistry,
     harness: CursorHarness,
     store: Store,
+    clients: crate::network::NetworkClients,
 }
 
 impl App {
@@ -78,7 +79,7 @@ impl App {
             clients.clone(),
         )?;
         let harness = control.cursor_harness().clone();
-        let mut router = api::router(registry.clone(), clients)?;
+        let mut router = api::router(registry.clone(), clients.clone())?;
         router = match &config.console {
             Some(ConsoleSource::Directory(directory)) => {
                 router.merge(control::web_router(control.clone(), directory))
@@ -94,6 +95,7 @@ impl App {
             harness,
             store,
             config,
+            clients,
         })
     }
 
@@ -144,6 +146,11 @@ impl App {
         tracing::info!(%address, "cursor server listening");
         let registry = self.registry;
         let harness = self.harness;
+        let clients = self.clients;
+        let proxy_watcher = tokio::spawn(crate::network::watch_system_proxy(
+            clients,
+            shutdown.clone(),
+        ));
         let graceful = shutdown.clone();
         let server = axum::serve(listener, self.router)
             .with_graceful_shutdown(async move {
@@ -154,12 +161,14 @@ impl App {
 
         tokio::select! {
             result = &mut server => {
+                proxy_watcher.abort();
                 if let Err(error) = harness.disable().await {
                     tracing::warn!(%error, "failed to disable Cursor harness after server stop");
                 }
                 result?
             },
             () = shutdown.cancelled() => {
+                let _ = tokio::time::timeout(Duration::from_secs(2), proxy_watcher).await;
                 if let Err(error) = harness.disable().await {
                     tracing::warn!(%error, "failed to disable Cursor harness during shutdown");
                 }

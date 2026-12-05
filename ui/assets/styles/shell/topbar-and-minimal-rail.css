@@ -3,10 +3,10 @@
   background: var(--topbar-bg);
   border-bottom: 1px solid var(--topbar-border);
   box-shadow: var(--topbar-shadow);
-  padding: 0 26px;
+  padding: 0 22px;
   display: grid;
   grid-template-columns: minmax(148px, 1fr) auto minmax(300px, 1fr);
-  gap: 18px;
+  gap: 14px;
   align-items: center;
   height: 56px; flex-shrink: 0;
   position: relative;

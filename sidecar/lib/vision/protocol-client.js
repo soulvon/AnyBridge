@@ -3,7 +3,9 @@ import https from 'node:https';
 import { withRetry } from '../http-retry.js';
 
 export function createVisionProtocolHelpers({
+  httpAgentFor,
   httpsAgentFor,
+  HTTP_AGENT,
   HTTPS_AGENT,
   VISION_TIMEOUT_MS,
   DEFAULT_VISION_MAX_TOKENS,
@@ -136,7 +138,9 @@ export function createVisionProtocolHelpers({
 
       const mod = isHttp ? http : https;
       const req = mod.request({
-        agent: isHttp ? undefined : httpsAgentFor(HTTPS_AGENT),
+        agent: isHttp
+          ? (typeof httpAgentFor === 'function' ? httpAgentFor(HTTP_AGENT, url.hostname) : undefined)
+          : httpsAgentFor(HTTPS_AGENT, url.hostname),
         hostname: url.hostname,
         port: url.port || (isHttp ? 80 : 443),
         path: `${url.pathname}${url.search}`,

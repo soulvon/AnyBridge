@@ -255,8 +255,9 @@ pub async fn test_connection(args: TestConnArgs) -> Result<TestConnResult, Strin
             }
         }
         Err(e) => {
+            let proxy_note = crate::commands::outbound_proxy::outbound_proxy_diagnostic_label();
             return Err(redact(
-                format!("网络错误: {}{}", e, test_hint),
+                format!("网络错误: {}（出站代理：{}）{}", e, proxy_note, test_hint),
                 &args.api_key,
             ))
         }
@@ -484,7 +485,14 @@ pub async fn fetch_models(args: FetchModelsArgs) -> Result<FetchModelsResult, St
             || host.contains("[::1]")
             || host.contains("0.0.0.0");
         let hint = if !is_local {
-            String::new()
+            if attempts.iter().any(|a| a.contains("网络错误")) {
+                format!(
+                    "（出站代理：{}）",
+                    crate::commands::outbound_proxy::outbound_proxy_diagnostic_label()
+                )
+            } else {
+                String::new()
+            }
         } else if attempts
             .iter()
             .any(|a| a.contains("401") || a.to_ascii_lowercase().contains("invalid_api_key"))

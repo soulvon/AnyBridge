@@ -30,6 +30,7 @@ pub enum ProxyMode {
     #[default]
     Default,
     Custom,
+    Direct,
 }
 
 impl ProxyMode {

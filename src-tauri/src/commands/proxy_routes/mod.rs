@@ -9,13 +9,15 @@ use super::config::config_dir_path;
 
 mod normalize_and_sync;
 
-pub use normalize_and_sync::{find_route_by_target, find_route_by_uid, normalize_routes};
+pub use normalize_and_sync::{find_route_by_uid, normalize_routes};
 #[allow(unused_imports)]
-pub use normalize_and_sync::find_route_by_id;
-pub(crate) use normalize_and_sync::{sync_provider_api_keys, validate_routes};
+pub use normalize_and_sync::{find_route_by_id, find_route_by_target};
+pub(crate) use normalize_and_sync::{allocate_unique_route_id, sync_provider_api_keys, validate_routes};
 #[allow(unused_imports)]
 pub(crate) use normalize_and_sync::{enabled_api_keys, sync_provider_api_keys_at};
 
+use normalize_and_sync::salvage_routes_with_providers;
+#[cfg(test)]
 use normalize_and_sync::salvage_routes;
 
 pub(crate) fn proxy_routes_path() -> PathBuf {
@@ -257,6 +259,7 @@ pub(crate) fn write_routes_to_unlocked(
     path: &std::path::Path,
     routes: &ProxyRoutes,
 ) -> Result<(), String> {
+    validate_routes(routes)?;
     let dir = config_dir_path();
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     if let Some(parent) = path.parent() {
@@ -272,6 +275,7 @@ fn write_routes_to(path: PathBuf, routes: &ProxyRoutes) -> Result<(), String> {
     super::store_io::with_file_lock(&path, || write_routes_to_unlocked(&path, routes))
 }
 
+#[allow(dead_code)]
 pub(crate) fn write_routes(routes: &ProxyRoutes) -> Result<(), String> {
     write_routes_to(proxy_routes_path(), routes)
 }
@@ -317,13 +321,23 @@ pub struct ProxyRoutesRepairReport {
 pub async fn repair_proxy_routes() -> Result<ProxyRoutesRepairReport, String> {
     tauri::async_runtime::spawn_blocking(|| {
         let path = proxy_routes_path();
+        let provider_names: HashMap<String, String> =
+            crate::commands::config::read_provider_store()
+                .map(|store| {
+                    store
+                        .providers
+                        .into_iter()
+                        .map(|p| (p.id, p.name))
+                        .collect()
+                })
+                .unwrap_or_default();
         super::store_io::with_file_lock(&path, || {
             let mut report = ProxyRoutesRepairReport::default();
 
             if !path.exists() {
                 write_routes_to_unlocked(&path, &empty_routes())?;
                 report.message = "配置文件不存在，已重建空列表".to_string();
-                return Ok(report);
+                return Ok((report, Vec::new()));
             }
 
             let now = SystemTime::now()
@@ -344,11 +358,11 @@ pub async fn repair_proxy_routes() -> Result<ProxyRoutesRepairReport, String> {
                 None => {
                     write_routes_to_unlocked(&path, &empty_routes())?;
                     report.message = "原配置文件无法解析，已重建为空列表".to_string();
-                    return Ok(report);
+                    return Ok((report, Vec::new()));
                 }
             };
 
-            let (kept, fixed) = salvage_routes(&mut routes);
+            let (kept, fixed, renamed) = salvage_routes_with_providers(&mut routes, &provider_names);
             report.kept = kept;
             report.fixed = fixed;
             if routes.version == 0 {
@@ -357,8 +371,16 @@ pub async fn repair_proxy_routes() -> Result<ProxyRoutesRepairReport, String> {
             normalize_routes(&mut routes);
             validate_routes(&routes).map_err(|e| format!("修复后的配置仍不合法: {}", e))?;
             write_routes_to_unlocked(&path, &routes)?;
-            report.message = format!("已恢复 {} 个模型，停用或丢弃 {} 个无效条目", kept, fixed);
-            Ok(report)
+            report.message = format!("已恢复 {} 个模型，修复或清理 {} 个冲突/无效条目", kept, fixed);
+            Ok((report, renamed))
+        })
+        .map(|(report, renamed)| {
+            if !renamed.is_empty() {
+                let _ = crate::commands::cursor_models::sync_renamed_routes_into_cursor_store(
+                    &renamed,
+                );
+            }
+            report
         })
     })
     .await

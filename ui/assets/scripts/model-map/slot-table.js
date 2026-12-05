@@ -55,6 +55,10 @@ async function renderModelMap() {
       subtitleEl.textContent = `添加第一个模型映射，让 ${ideName} 使用你指定的 AI 供应商与模型能力。`;
     }
 
+    const showVisionCol = (modelMapStore.visionModels?.imageModels?.length || 0) > 0
+      || slots.some(s => s.useThirdPartyVision === true);
+    if (tableEl) tableEl.classList.toggle('is-vision-col-hidden', !showVisionCol);
+
     if (rows.length === 0) {
       if (emptyEl) emptyEl.style.display = '';
       if (tableEl) tableEl.style.display = 'none';
@@ -140,7 +144,7 @@ async function renderModelMap() {
                 </button>
               </div>
             </td>
-            <td class="model-map-toggle-cell">
+            <td data-vision-col class="model-map-toggle-cell">
               <label class="toggle-switch" title="${escAttr(visionTitle)}">
                 <input type="checkbox" ${useThirdParty ? 'checked' : ''} ${visionDisabled} data-action="toggleSlotThirdPartyVision" data-events="change" data-args="[&quot;${escAttr(s.modelUid)}&quot;]" data-pass-checked>
                 <span class="toggle-slider"></span>
@@ -266,7 +270,8 @@ function filterModelTable() {
   if (query && matchCount === 0 && rows.length > 0) {
     const tr = document.createElement('tr');
     tr.id = 'model-map-no-result-row';
-    tr.innerHTML = '<td colspan="7" style="text-align:center;color:var(--text-muted);padding:24px 0;font-size:13px;">未找到匹配的模型映射</td>';
+    const colCount = document.getElementById('modelMapTable')?.classList.contains('is-vision-col-hidden') ? 6 : 7;
+    tr.innerHTML = `<td colspan="${colCount}" style="text-align:center;color:var(--text-muted);padding:24px 0;font-size:13px;">未找到匹配的模型映射</td>`;
     body.appendChild(tr);
   }
 
@@ -354,10 +359,16 @@ function syncModelMapSelectionState() {
       : _t('共 {total} 个', { total });
     countEl.classList.toggle('is-active', selected > 0);
   }
+  const showVisionCol = (modelMapStore.visionModels?.imageModels?.length || 0) > 0
+    || (modelMapStore.slots || []).some(s => s.useThirdPartyVision === true);
+  const tableEl = document.getElementById('modelMapTable');
+  if (tableEl) tableEl.classList.toggle('is-vision-col-hidden', !showVisionCol);
   const disabled = modelMapBulkRunning || selected === 0;
   ['modelMapBulkEnableBtn', 'modelMapBulkDisableBtn', 'modelMapBulkVisionBtn', 'modelMapBulkDeleteBtn'].forEach(id => {
     const btn = document.getElementById(id);
-    if (btn) btn.disabled = disabled;
+    if (!btn) return;
+    btn.disabled = disabled;
+    btn.hidden = selected === 0 || (id === 'modelMapBulkVisionBtn' && !showVisionCol);
   });
   // 工具栏的「选择当前」按钮
   const selectVisibleBtn = document.getElementById('modelMapSelectVisibleBtn');

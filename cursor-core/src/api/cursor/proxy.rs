@@ -53,8 +53,8 @@ impl CursorProxy {
         }
     }
 
-    async fn client(&self) -> Result<reqwest::Client> {
-        self.clients.cursor_client().await
+    async fn outbound(&self) -> Result<crate::network::OutboundClient> {
+        crate::network::OutboundClient::cursor(self.clients.clone()).await
     }
 }
 
@@ -95,8 +95,9 @@ async fn forward_request(
     headers.remove(header::HOST);
     remove_hop_by_hop_headers(&mut headers);
 
-    let client = proxy.client().await?;
-    let upstream = client
+    let outbound = proxy.outbound().await?;
+    let upstream = outbound
+        .client()
         .request(parts.method.clone(), url)
         .headers(headers)
         .body(reqwest::Body::wrap_stream(body.into_data_stream()))
@@ -106,6 +107,8 @@ async fn forward_request(
     let upstream = match upstream {
         Ok(response) => response,
         Err(error) => {
+            // 连接失败或超时时刷新代理缓存/触发系统代理兜底，让下一次请求立刻恢复。
+            let _ = outbound.rebuild_after(&error).await;
             tracing::error!(
                 method = %parts.method,
                 path,
@@ -159,14 +162,33 @@ pub async fn forward_buffered(
     let body = to_bytes(body, usize::MAX)
         .await
         .map_err(|error| crate::Error::Protocol(format!("cannot read request body: {error}")))?;
-    let upstream = proxy
+    let outbound = proxy.outbound().await?;
+    let first = outbound
         .client()
-        .await?
-        .request(parts.method, url)
-        .headers(headers)
-        .body(body)
+        .request(parts.method.clone(), &url)
+        .headers(headers.clone())
+        .body(body.clone())
         .send()
-        .await?;
+        .await;
+    let upstream = match first {
+        Ok(response) => response,
+        Err(error) if error.is_connect() => {
+            if let Some(rebuilt) = outbound.rebuild_after(&error).await {
+                rebuilt
+                    .request(parts.method, &url)
+                    .headers(headers)
+                    .body(body)
+                    .send()
+                    .await?
+            } else {
+                return Err(error.into());
+            }
+        }
+        Err(error) => {
+            let _ = outbound.rebuild_after(&error).await;
+            return Err(error.into());
+        }
+    };
     let status = upstream.status();
     let mut headers = upstream.headers().clone();
     remove_hop_by_hop_headers(&mut headers);

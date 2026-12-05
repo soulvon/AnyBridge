@@ -79,9 +79,9 @@
               </div>
             </div>
 
-            <div class="model-map-bulk-row" style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
-              <div style="display:flex;align-items:center;gap:10px;flex:1;min-width:0;">
-                <label class="model-map-search" style="max-width:340px;width:100%;">
+            <div class="model-map-bulk-row">
+              <div class="model-map-search-group">
+                <label class="model-map-search">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
                     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <circle cx="11" cy="11" r="8"></circle>
@@ -91,12 +91,12 @@
                 </label>
                 <span class="model-map-count-pill" id="antigravity-model-count">共 0 个</span>
               </div>
-              <div class="model-map-bulk-actions" style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+              <div class="model-map-bulk-actions">
                 <button class="btn-ghost secondary provider-bulk-btn" id="antigravity-bulk-select-visible-btn" data-action="antigravityToggleSelectAllVisible">选择当前</button>
-                <button class="btn-ghost success provider-bulk-btn" id="antigravity-bulk-enable-btn" disabled data-action="antigravityBulkEnableAction">启用</button>
-                <button class="btn-ghost warn provider-bulk-btn" id="antigravity-bulk-disable-btn" disabled data-action="antigravityBulkDisableAction">停用</button>
-                <button class="btn-ghost accent provider-bulk-btn" id="antigravity-bulk-vision-btn" disabled data-action="antigravityBulkThirdPartyVisionAction">启用第三方图片</button>
-                <button class="btn-ghost danger provider-bulk-btn" id="antigravity-bulk-remove-btn" disabled data-action="antigravityBulkRemoveAction">从 Antigravity 移除</button>
+                <button class="btn-ghost success provider-bulk-btn" id="antigravity-bulk-enable-btn" hidden disabled data-action="antigravityBulkEnableAction">启用</button>
+                <button class="btn-ghost warn provider-bulk-btn" id="antigravity-bulk-disable-btn" hidden disabled data-action="antigravityBulkDisableAction">停用</button>
+                <button class="btn-ghost accent provider-bulk-btn" id="antigravity-bulk-vision-btn" hidden disabled data-action="antigravityBulkThirdPartyVisionAction">启用第三方图片</button>
+                <button class="btn-ghost danger provider-bulk-btn" id="antigravity-bulk-remove-btn" hidden disabled data-action="antigravityBulkRemoveAction">从 Antigravity 移除</button>
               </div>
             </div>
           </div>
@@ -139,7 +139,7 @@
                 <col style="width: 16%;">
                 <col style="width: 12%;">
                 <col style="width: 86px;">
-                <col style="width: 130px;">
+                <col data-vision-col style="width: 130px;">
                 <col style="width: 70px;">
               </colgroup>
               <thead>
@@ -155,7 +155,7 @@
                   <th>所属供应商</th>
                   <th>上游协议</th>
                   <th style="text-align: center;">操作</th>
-                  <th style="text-align: center;">
+                  <th data-vision-col style="text-align: center;">
                     <span class="model-map-display-head" style="display:inline-flex;align-items:center;justify-content:center;gap:4px;">
                       <span>图片理解</span>
                       <button class="btn-ghost accent model-map-settings-btn" title="配置图片理解模型" aria-label="配置图片理解模型" data-action="navigateToProxyEnhancement">
@@ -382,11 +382,14 @@
                   </svg>
                 </div>
                 <div class="antigravity-enhance-head-copy">
-                  <div class="modal-title antigravity-enhance-title" id="antigravityEnhanceModalTitle">Antigravity 增强插件</div>
-                  <p class="antigravity-enhance-subtitle" id="antigravityEnhanceModalSubtitle">点击「GitHub 详情」可弹出查看仓库说明；互斥扩展切换时自动卸载旧款。</p>
+                  <div class="modal-title antigravity-enhance-title" id="antigravityEnhanceModalTitle">Antigravity 增强插件 <span class="enhance-host-tag" id="antigravityEnhanceHostTag" hidden></span></div>
+                  <p class="antigravity-enhance-subtitle" id="antigravityEnhanceModalSubtitle">可选扩展与界面汉化；修改前自动备份，可随时还原。</p>
                 </div>
               </div>
               <div class="antigravity-enhance-head-right">
+                <button type="button" class="btn-ghost secondary antigravity-enhance-head-btn" id="antigravityEnhanceCheckAllBtn" data-action="checkAllAntigravityEnhanceUpdates" data-arg="antigravity">检查更新</button>
+                <button type="button" class="btn-ghost secondary antigravity-enhance-head-btn" id="antigravityEnhanceRefreshBtn" data-action="refreshAntigravityEnhance" data-arg="antigravity">刷新</button>
+                <button type="button" class="btn-ghost secondary antigravity-enhance-head-btn" id="antigravityEnhanceLogToggleBtn" data-action="toggleAntigravityEnhanceLog" data-arg="antigravity" title="查看执行日志" aria-expanded="false">日志</button>
                 <button type="button" class="antigravity-enhance-close" data-action="closeAntigravityEnhanceModal" aria-label="关闭">
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <line x1="18" y1="6" x2="6" y2="18"/>
@@ -399,7 +402,7 @@
               <div class="antigravity-enhance-scroll" id="antigravityEnhanceListView">
                 <div id="antigravityEnhanceList" class="antigravity-enhance-list"></div>
               </div>
-              <div class="antigravity-enhance-log-drawer" id="antigravityEnhanceLogDrawer">
+              <div class="antigravity-enhance-log-drawer" id="antigravityEnhanceLogDrawer" hidden>
                 <div class="antigravity-enhance-log-bar">
                   <button type="button" class="antigravity-enhance-log-toggle" data-action="toggleAntigravityEnhanceLog" data-arg="antigravity" aria-expanded="false">
                     <svg class="enhance-log-chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -411,14 +414,6 @@
                   <button type="button" class="antigravity-enhance-log-clear" data-action="clearAntigravityEnhanceLog" data-arg="antigravity">清空</button>
                 </div>
                 <pre id="antigravityEnhanceLog" class="antigravity-enhance-log" hidden></pre>
-              </div>
-            </div>
-            <div class="modal-footer antigravity-enhance-foot">
-              <span class="antigravity-enhance-foot-note">操作均会保留备份并校验，支持随时一键还原。</span>
-              <div class="antigravity-enhance-foot-actions">
-                <button type="button" class="btn-ghost" id="antigravityEnhanceCheckAllBtn" data-action="checkAllAntigravityEnhanceUpdates" data-arg="antigravity" data-pass-this>检查更新</button>
-                <button type="button" class="btn-ghost" id="antigravityEnhanceRefreshBtn" data-action="refreshAntigravityEnhance" data-arg="antigravity" data-pass-this>刷新状态</button>
-                <button type="button" class="btn-ghost secondary" data-action="closeAntigravityEnhanceModal">关闭</button>
               </div>
             </div>
           </div>
@@ -435,11 +430,14 @@
                   </svg>
                 </div>
                 <div class="antigravity-enhance-head-copy">
-                  <div class="modal-title antigravity-enhance-title" id="antigravityIdeEnhanceModalTitle">Antigravity IDE 增强插件</div>
-                  <p class="antigravity-enhance-subtitle" id="antigravityIdeEnhanceModalSubtitle">统一管理 Antigravity IDE 主界面汉化与内嵌设置页运行期注入，改写前自动快照备份。</p>
+                  <div class="modal-title antigravity-enhance-title" id="antigravityIdeEnhanceModalTitle">Antigravity IDE 增强插件 <span class="enhance-host-tag" id="antigravityIdeEnhanceHostTag" hidden></span></div>
+                  <p class="antigravity-enhance-subtitle" id="antigravityIdeEnhanceModalSubtitle">Antigravity IDE 界面汉化与运行期注入；改写前自动备份。</p>
                 </div>
               </div>
               <div class="antigravity-enhance-head-right">
+                <button type="button" class="btn-ghost secondary antigravity-enhance-head-btn" id="antigravityIdeEnhanceCheckAllBtn" data-action="checkAllAntigravityEnhanceUpdates" data-arg="antigravity-ide" data-pass-this>检查更新</button>
+                <button type="button" class="btn-ghost secondary antigravity-enhance-head-btn" id="antigravityIdeEnhanceRefreshBtn" data-action="refreshAntigravityEnhance" data-arg="antigravity-ide" data-pass-this>刷新</button>
+                <button type="button" class="btn-ghost secondary antigravity-enhance-head-btn antigravity-enhance-head-log-btn" id="antigravityIdeEnhanceLogToggleBtn" data-action="toggleAntigravityEnhanceLog" data-arg="antigravity-ide" title="查看执行日志" aria-expanded="false">日志</button>
                 <button type="button" class="antigravity-enhance-close" data-action="closeAntigravityIdeEnhanceModal" aria-label="关闭">
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <line x1="18" y1="6" x2="6" y2="18"/>
@@ -452,7 +450,7 @@
               <div class="antigravity-enhance-scroll" id="antigravityIdeEnhanceListView">
                 <div id="antigravityIdeEnhanceList" class="antigravity-enhance-list"></div>
               </div>
-              <div class="antigravity-enhance-log-drawer" id="antigravityIdeEnhanceLogDrawer">
+              <div class="antigravity-enhance-log-drawer" id="antigravityIdeEnhanceLogDrawer" hidden>
                 <div class="antigravity-enhance-log-bar">
                   <button type="button" class="antigravity-enhance-log-toggle" data-action="toggleAntigravityEnhanceLog" data-arg="antigravity-ide" aria-expanded="false">
                     <svg class="enhance-log-chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -464,14 +462,6 @@
                   <button type="button" class="antigravity-enhance-log-clear" data-action="clearAntigravityEnhanceLog" data-arg="antigravity-ide">清空</button>
                 </div>
                 <pre id="antigravityIdeEnhanceLog" class="antigravity-enhance-log" hidden></pre>
-              </div>
-            </div>
-            <div class="modal-footer antigravity-enhance-foot">
-              <span class="antigravity-enhance-foot-note">操作均会保留备份并校验，支持随时一键还原。</span>
-              <div class="antigravity-enhance-foot-actions">
-                <button type="button" class="btn-ghost" id="antigravityIdeEnhanceCheckAllBtn" data-action="checkAllAntigravityEnhanceUpdates" data-arg="antigravity-ide" data-pass-this>检查更新</button>
-                <button type="button" class="btn-ghost" id="antigravityIdeEnhanceRefreshBtn" data-action="refreshAntigravityEnhance" data-arg="antigravity-ide" data-pass-this>刷新状态</button>
-                <button type="button" class="btn-ghost secondary" data-action="closeAntigravityIdeEnhanceModal">关闭</button>
               </div>
             </div>
           </div>

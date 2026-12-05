@@ -436,6 +436,7 @@ pub(super) fn sidecar_url() -> String {
 pub(super) async fn sidecar_get(path: &str) -> Result<serde_json::Value, String> {
     let url = format!("{}{}", sidecar_url(), path);
     let client = reqwest::Client::builder()
+        .no_proxy()
         .timeout(std::time::Duration::from_secs(10))
         .build()
         .map_err(|e| e.to_string())?;
@@ -455,6 +456,7 @@ pub(super) async fn sidecar_post(path: &str, body: &serde_json::Value) -> Result
 pub(super) async fn sidecar_post_with_timeout(path: &str, body: &serde_json::Value, timeout: std::time::Duration) -> Result<serde_json::Value, String> {
     let url = format!("{}{}", sidecar_url(), path);
     let client = reqwest::Client::builder()
+        .no_proxy()
         .timeout(timeout)
         .build()
         .map_err(|e| e.to_string())?;
