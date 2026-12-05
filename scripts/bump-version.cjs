@@ -1,12 +1,15 @@
 // 版本号同步脚本（按 spec/32-打包指南 的文件清单）
-// 用法: node scripts/bump-version.cjs 0.5.26
-// 仅做精确上下文替换，不重写文件结构。
+// 用法: node scripts/bump-version.cjs 0.5.26 [--allow-unreleased]
+// 仅做精确上下文替换，不重写文件结构；默认拦截上一版本尚未推远端 tag 发布的跳版行为。
 const fs = require('fs');
 const path = require('path');
+const { execFileSync } = require('child_process');
 
-const next = process.argv[2];
+const cliArgs = process.argv.slice(2);
+const allowUnreleased = cliArgs.includes('--allow-unreleased');
+const next = cliArgs.find((a) => !a.startsWith('--'));
 if (!/^\d+\.\d+\.\d+$/.test(String(next || ''))) {
-  console.error('用法: node scripts/bump-version.cjs <x.y.z>');
+  console.error('用法: node scripts/bump-version.cjs <x.y.z> [--allow-unreleased]');
   process.exit(1);
 }
 
@@ -38,7 +41,41 @@ function detectVersion() {
   return pkg.version;
 }
 
+function assertPreviousVersionReleased(from) {
+  if (allowUnreleased) return;
+  const tag = `v${from}`;
+  let localTags = [];
+  let remoteTagOutput = '';
+  try {
+    localTags = execFileSync('git', ['tag', '-l', tag], { cwd: root, encoding: 'utf8', stdio: 'pipe' })
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    remoteTagOutput = execFileSync('git', ['ls-remote', 'origin', `refs/tags/${tag}`, `refs/tags/${tag}^{}`], {
+      cwd: root,
+      encoding: 'utf8',
+      stdio: 'pipe',
+    }).trim();
+  } catch (error) {
+    console.error(`❌ 无法校验当前版本 ${tag} 是否已推到远端（${error.message}）。`);
+    console.error('   若确需离线或作废旧版本号强行升级，请显式追加 --allow-unreleased。');
+    process.exit(1);
+  }
+  const hasLocal = localTags.includes(tag);
+  const hasRemote = remoteTagOutput.includes(`refs/tags/${tag}`);
+  if (!hasLocal || !hasRemote) {
+    const missing = [
+      !hasLocal ? `本地未建 tag ${tag}` : '',
+      !hasRemote ? `远端 origin 未发布 refs/tags/${tag}` : '',
+    ].filter(Boolean);
+    console.error(`❌ 禁止跳版升级：当前版本 ${tag} 尚未完成远端发布（${missing.join('，')}）。`);
+    console.error(`   请先运行 npm run release:push 发布 ${tag}，或确认要合并作废旧版本号时追加 --allow-unreleased。`);
+    process.exit(1);
+  }
+}
+
 const from = detectVersion();
+assertPreviousVersionReleased(from);
 console.log(`版本升级: ${from} -> ${next}`);
 
 replaceOnce('package.json', from, next, '"version": "');

@@ -176,7 +176,37 @@ if (exists('.github/workflows/release.yml')) {
   ok('release.yml 存在', false);
 }
 
-// ── 5. tag 语义：已存在的同名 tag 必须指向 HEAD ────────────────────────
+// ── 5. 推送防断流与防跳版门控完整性 ──────────────────────────────────
+section('推送与发版门控');
+if (exists('scripts/release-publish.mjs') && exists('scripts/lib/release-push-guard.mjs')) {
+  const pubSrc = read('scripts/release-publish.mjs');
+  ok(
+    'release-publish.mjs 使用 --atomic 原子推送与瞬态重试',
+    pubSrc.includes('buildAtomicReleasePushArgs') && pubSrc.includes('runWithTransientRetry')
+  );
+  ok(
+    'release-publish.mjs 推后回查远端 main 与 tag 对齐',
+    pubSrc.includes('verifyRemoteRefsAligned')
+  );
+} else {
+  ok('release-publish.mjs 与 release-push-guard.mjs 均存在', false);
+}
+if (exists('scripts/bump-version.cjs')) {
+  const bumpSrc = read('scripts/bump-version.cjs');
+  ok(
+    'bump-version.cjs 默认拦截未推远端 tag 的跳版升级',
+    bumpSrc.includes('--allow-unreleased') && bumpSrc.includes('refs/tags/')
+  );
+}
+if (exists('scripts/hooks/pre-push')) {
+  const hookSrc = read('scripts/hooks/pre-push');
+  ok(
+    'scripts/hooks/pre-push 支持同 HEAD 干净工作区复用 verify 凭证',
+    hookSrc.includes('--check-pre-push-receipt')
+  );
+}
+
+// ── 6. tag 语义：已存在的同名 tag 必须指向 HEAD ────────────────────────
 // 事故背景：v0.6.1 首次发布时 tag 指向含错误的旧提交，CI 重跑无效，
 // 最终必须删 tag 重打。这条检查让「tag 与代码不一致」在发版前就暴露。
 section('发布标签');

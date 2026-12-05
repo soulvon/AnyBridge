@@ -1,5 +1,7 @@
 #!/bin/sh
 # 推送前运行与 CI 相同的完整验证；失败时阻止推送。
+# 若当前 HEAD 已在干净工作区通过 npm run verify（.release-flow/<sha>.json 含 verify 凭证），
+# 直接复用该凭证，避免连续推送 main/tag 重复空跑两遍全量单测导致超时或瞬态文件锁失败。
 
 cd "$(git rev-parse --show-toplevel)" || {
   echo "无法定位仓库根目录，推送已阻止。"
@@ -9,6 +11,12 @@ cd "$(git rev-parse --show-toplevel)" || {
 if ! command -v node >/dev/null 2>&1 || ! command -v npm >/dev/null 2>&1; then
   echo "未找到 Node.js/npm，无法执行完整验证，推送已阻止。"
   exit 1
+fi
+
+if [ -f "scripts/lib/release-push-guard.mjs" ]; then
+  if node scripts/lib/release-push-guard.mjs --check-pre-push-receipt; then
+    exit 0
+  fi
 fi
 
 npm run verify

@@ -1475,6 +1475,24 @@
       },
       "regression_test": "src-tauri/src/commands/cursor_models/tests.rs::cursor_add_models_disambiguates_colliding_route_id_and_aligns_exposed_id",
       "severity": "high"
+    },
+    {
+      "id": "release-push-must-be-atomic-retry-and-block-unreleased-bump",
+      "title": "发版推送必须单次原子推送带瞬态重试，且 bump 版本前必须拦截上一未发版僵尸版本号",
+      "symptom": "release-publish.mjs 串行执行两次无重试 git push 且 pre-push 钩子每次重复重跑全量 verify，遇到代理 Fake-IP 超时或瞬态锁即出现 main 已推但 tag 未推的半提交；同时 bump-version.cjs 不检上一版本是否已推远端 tag，导致 v1.1.21/v1.1.22 等多版滞留本地未出 GitHub Release",
+      "lesson": "① 抽出 scripts/lib/release-push-guard.mjs 统一瞬态网络错误识别、指数退避重试、--atomic 推送参数、远端 SHA 对齐与 pre-push 同 HEAD 干净工作区 verify 凭证复用；② release-publish.mjs 默认核验三平台 CI 全绿后执行单次 git push --atomic origin main <tag> 并回查远端 main/tag 与 Release workflow 启动；③ bump-version.cjs 默认校验当前版本远端 tag 存在，禁止静默跳版（仅允许显式 --allow-unreleased）",
+      "check": {
+        "type": "source_contains",
+        "file": "scripts/release-publish.mjs",
+        "must_contain": "buildAtomicReleasePushArgs"
+      },
+      "check_not": {
+        "type": "source_not_regex",
+        "file": "scripts/release-publish.mjs",
+        "must_not_match": "run\\('git',\\s*\\['push',\\s*'origin',\\s*tag\\]"
+      },
+      "regression_test": "scripts/release-publish-guard.test.mjs::release-push-guard 核心纯函数覆盖瞬态错误分类、重试、防跳版、凭证复用与远端 SHA 对齐",
+      "severity": "high"
     }
   ]
 }
