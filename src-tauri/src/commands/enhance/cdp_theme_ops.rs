@@ -19,6 +19,7 @@ use super::cdp_themes::{
 use super::{
     cached_latest_version, enhance_installer_dir, inspect_hub_asar_context_viewer,
     remove_dir_with_retry, replace_dir_atomically, set_cached_latest_version,
+    EnhanceProgressEmitter,
 };
 
 struct ThemeUpstreamSource {
@@ -93,12 +94,14 @@ pub(crate) async fn fetch_cdp_theme_latest_version(spec: &CdpThemeSpec) -> Resul
 pub(crate) async fn ensure_cdp_theme_installer(
     spec: &CdpThemeSpec,
     force_download: bool,
+    progress: &EnhanceProgressEmitter,
 ) -> Result<(PathBuf, Option<String>), String> {
     let dir = enhance_installer_dir(spec.id);
     if !force_download && validate_theme_installer_tree(&dir, spec).is_ok() {
         return Ok((dir, None));
     }
 
+    progress.report("resolve", "正在获取上游最新版本…", 6);
     let upstream = resolve_theme_upstream_source(spec).await?;
     let safe_label: String = upstream
         .version_label
@@ -112,10 +115,11 @@ pub(crate) async fn ensure_cdp_theme_installer(
         })
         .collect();
     let filename = format!("anybridge_{}_{}.zip", spec.id, safe_label);
-    let noop_progress = |_: &str, _: u8| {};
+    let on_progress = |msg: &str, pct: u8| progress.report("download", msg, pct);
     let archive_path =
-        download_asset_with(&upstream.archive_url, &filename, &noop_progress, 10, 90).await?;
+        download_asset_with(&upstream.archive_url, &filename, &on_progress, 10, 85).await?;
 
+    progress.report("extract", "正在解压并校验主题安装器…", 88);
     let parent = dir
         .parent()
         .map(PathBuf::from)
@@ -143,6 +147,7 @@ pub(crate) async fn ensure_cdp_theme_installer(
 
     let ver = read_cdp_theme_version(&dir, spec).unwrap_or(upstream.version_label);
     set_cached_latest_version(spec.id, &ver);
+    progress.report("deploy", format!("主题安装器已就绪 v{ver}"), 90);
     Ok((dir, Some(ver)))
 }
 
@@ -220,6 +225,7 @@ fn run_uninstall_without_lock(
 pub(crate) async fn install_cdp_theme(
     spec: &'static CdpThemeSpec,
     force_update: bool,
+    progress: &EnhanceProgressEmitter,
 ) -> Result<String, String> {
     ensure_node_version_at_least(spec.min_node)?;
 
@@ -231,7 +237,7 @@ pub(crate) async fn install_cdp_theme(
         _ => false,
     };
     let need_download = force_update || !has_cli || cached_newer;
-    let (dir, downloaded_ver) = ensure_cdp_theme_installer(spec, need_download).await?;
+    let (dir, downloaded_ver) = ensure_cdp_theme_installer(spec, need_download, progress).await?;
 
     // 在持有 inject_lock 之前预备互斥插件的卸载器（如已安装但意外缺少本地安装器），避免持锁后再做异步下载。
     let mut peer_fallback_dirs: Vec<(CdpThemeSpec, Option<PathBuf>)> = Vec::new();
@@ -239,7 +245,7 @@ pub(crate) async fn install_cdp_theme(
         if let Some(peer) = find_cdp_theme_spec(&peer_id) {
             if is_spec_installed_live(peer) {
                 let fb = if resolve_existing_installer_dir(peer).is_none() {
-                    Some(ensure_cdp_theme_installer(peer, false).await?.0)
+                    Some(ensure_cdp_theme_installer(peer, false, progress).await?.0)
                 } else {
                     None
                 };
@@ -248,6 +254,7 @@ pub(crate) async fn install_cdp_theme(
         }
     }
 
+    let blocking_progress = progress.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = crate::commands::inject_lock();
         let asar = super::hub_asar_path()
@@ -259,12 +266,18 @@ pub(crate) async fn install_cdp_theme(
         let mut logs: Vec<String> = Vec::new();
         for (peer, fb) in peer_fallback_dirs {
             if is_spec_installed_live(&peer) {
+                blocking_progress.report(
+                    "install",
+                    format!("正在卸载互斥插件 {}…", peer.id),
+                    92,
+                );
                 run_uninstall_without_lock(&peer, fb.as_deref())
                     .map_err(|e| format!("无法自动卸载互斥插件 {}：{e}", peer.id))?;
                 logs.push(format!("已自动卸载互斥插件：{}", peer.id));
             }
         }
 
+        blocking_progress.report("install", "正在注入主题与功能模块…", 94);
         let install_args = build_cdp_theme_install_args(spec, viewer_installed);
         let skipped_i18n = install_args.contains(&"--without");
         let (ok, text) = run_installer_cli(spec, &dir, &install_args)?;
@@ -288,6 +301,7 @@ pub(crate) async fn install_cdp_theme(
                     .to_string(),
             );
         }
+        blocking_progress.report("done", "安装完成", 100);
         Ok(logs.join("\n"))
     })
     .await
@@ -295,10 +309,11 @@ pub(crate) async fn install_cdp_theme(
 }
 
 pub(crate) async fn uninstall_cdp_theme(spec: &'static CdpThemeSpec) -> Result<String, String> {
+    let silent = EnhanceProgressEmitter::silent(spec.id);
     let fallback_dir = if resolve_existing_installer_dir(spec).is_some() {
         None
     } else {
-        Some(ensure_cdp_theme_installer(spec, false).await?.0)
+        Some(ensure_cdp_theme_installer(spec, false, &silent).await?.0)
     };
 
     tauri::async_runtime::spawn_blocking(move || {

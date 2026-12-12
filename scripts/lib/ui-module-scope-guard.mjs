@@ -6,10 +6,7 @@
 // 4. 全量 data-action / data-action-call / data-action-chain / data-actions / 内联事件处理器可达性校验
 import fs from 'node:fs';
 import path from 'node:path';
-import { createRequire } from 'node:module';
-import { fileURLToPath } from 'node:url';
-
-const GUARD_REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+import { loadAcorn } from './js-syntax-check.mjs';
 
 const BROWSER_AND_JS_GLOBALS = new Set([
   'globalThis', 'window', 'self', 'document', 'navigator', 'location', 'history', 'screen',
@@ -36,26 +33,6 @@ const SKIP_INLINE_CALLS = new Set([
   'event', 'this', 'document', 'window', 'globalThis', 'console',
   'alert', 'confirm', 'prompt', 'Boolean', 'String', 'Number', 'if', 'return',
 ]);
-
-function loadAcorn(root) {
-  const selfReq = createRequire(import.meta.url);
-  try {
-    return selfReq('acorn');
-  } catch {}
-  for (const base of [root, GUARD_REPO_ROOT]) {
-    const sidecarPkg = path.join(base, 'sidecar', 'package.json');
-    if (fs.existsSync(sidecarPkg)) {
-      try {
-        return createRequire(sidecarPkg)('acorn');
-      } catch {}
-    }
-    const direct = path.join(base, 'sidecar', 'node_modules', 'acorn', 'dist', 'acorn.js');
-    if (fs.existsSync(direct)) {
-      return selfReq(direct);
-    }
-  }
-  throw new Error('ui-module-scope-guard 缺少 acorn 解析器（请先执行 npm ci --prefix sidecar）');
-}
 
 function walkFiles(dir, exts, acc = []) {
   if (!fs.existsSync(dir)) return acc;

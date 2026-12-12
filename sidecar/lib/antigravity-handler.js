@@ -162,20 +162,12 @@ export function resolveAntigravityCustomModel(modelId, providersJson = {}) {
   return resolveAntigravityCustomModelWithSlots(modelId, providersJson, ANTIGRAVITY_SUPPORTED_RUNTIME_MODELS);
 }
 
-export function isAntigravityCustomModel(modelId, providersJson = {}) {
-  return resolveAntigravityCustomModel(modelId, providersJson) !== null;
-}
-
 export function mergeAntigravityModelsResponse(officialResponse = {}, providersJson = {}) {
   return mergeAntigravityModelsResponseWithSlots(officialResponse, providersJson, ANTIGRAVITY_SUPPORTED_RUNTIME_MODELS);
 }
 
 export function buildAntigravityModelsList(providersJson = {}) {
   return buildAntigravityModelsListWithSlots(providersJson, ANTIGRAVITY_SUPPORTED_RUNTIME_MODELS);
-}
-
-export function mergeAntigravityModelsList(baseModels = [], providersJson = {}) {
-  return buildAntigravityModelsList(providersJson);
 }
 
 /**

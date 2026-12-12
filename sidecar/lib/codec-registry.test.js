@@ -11,7 +11,6 @@ import { PassThrough } from 'node:stream';
 import { invalidate } from '../config-cache.js';
 import { handleLocalProxyRequest } from '../local-proxy.js';
 import { createChatSSEFromAnthropic, createChatSSEFromResponses } from './chat-sse-transform.js';
-import { consumeCursorUpstreamStream } from './cursor/streaming.js';
 import { clearGeminiToolCallCache, lookupGeminiToolCall, rememberGeminiToolCall } from './gemini-thought-signature.js';
 import { normalizeOpenAI } from './local-proxy/normalize.js';
 import { responseObject, sendAntigravityStream, sendGeminiStream } from './local-proxy/response-emitters.js';
@@ -135,7 +134,7 @@ test('B-P0-1: sendGeminiStream 真流式支持 OpenAI Chat / Responses / Anthrop
   assert.equal(errRes.chunks.join('').includes('"finishReason":"STOP"'), false);
 });
 
-test('B-P0-2: Antigravity 与 Cursor 真流式支持 Responses / Anthropic / Gemini 上游，断连销毁并释放槽位', async () => {
+test('B-P0-2: Antigravity 真流式支持 Responses / Anthropic / Gemini 上游，断连销毁并释放槽位', async () => {
   // Antigravity <- Responses
   const agRes = makeRes();
   const agUp = makeTrackableStream([
@@ -154,10 +153,8 @@ test('B-P0-2: Antigravity 与 Cursor 真流式支持 Responses / Anthropic / Gem
   assert.match(agText, /"text":"正文"/);
   assert.match(agText, /"finishReason":"STOP"/);
 
-  // Cursor <- Anthropic
-  const cursorFrames = [];
-  const cursorRes = makeRes();
-  cursorRes.write = (buf) => { cursorFrames.push(buf); return true; };
+  // Antigravity <- Anthropic
+  const anthRes = makeRes();
   const anthUp = makeTrackableStream([
     'event: message_start\ndata: {"type":"message_start","message":{"usage":{"input_tokens":15,"cache_creation_input_tokens":4}}}\n\n',
     'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"思"}}\n\n',
@@ -167,17 +164,16 @@ test('B-P0-2: Antigravity 与 Cursor 真流式支持 Responses / Anthropic / Gem
     'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":6}}\n\n',
     'event: message_stop\ndata: {"type":"message_stop"}\n\n',
   ]);
-  const cursorOut = await consumeCursorUpstreamStream(
-    cursorRes,
-    { conn: { format: 'anthropic', model: 'claude' }, upstreamResponse: anthUp },
-    { onThinking: () => true, onText: () => true },
+  await sendAntigravityStream(
+    { model: 'gemini-3-pro' },
+    anthRes,
+    { conn: { format: 'anthropic', model: 'claude' }, stream: true, upstreamResponse: anthUp },
   );
   assert.equal(anthUp.wasDestroyed(), true);
-  assert.equal(cursorOut.assistantText, '答');
-  assert.equal(cursorOut.toolCalls[0].name, 'ls');
-  assert.equal(cursorOut.usage.inputTokens, 15);
-  assert.equal(cursorOut.usage.outputTokens, 6);
-  assert.equal(cursorOut.usage.cacheCreationInputTokens, 4);
+  const anthText = anthRes.chunks.join('');
+  assert.match(anthText, /"thought":true/);
+  assert.match(anthText, /"text":"答"/);
+  assert.match(anthText, /"name":"ls"/);
 });
 
 test('流式请求端到端写入 usage-ledger 真实 usage（非 0），提前 EOF 不记 ok', async () => {

@@ -10,9 +10,9 @@ use super::pi::{
     pi_endpoint_parts, pi_entries_from_provider, pi_entry_enabled, PI_API_OPENAI_RESPONSES,
 };
 use super::yaml_block::{
-    entry_string, managed_read_state, managed_write_state, parse_yaml_value, yaml_block_for_value,
-    yaml_block_text, yaml_remove_scalar_in_block, yaml_scalar, yaml_set_scalar_in_block,
-    yaml_set_top_level_block,
+    entry_string, entry_vendor_name, managed_read_state, managed_write_state, parse_yaml_value,
+    yaml_block_for_value, yaml_block_text, yaml_remove_scalar_in_block, yaml_scalar,
+    yaml_set_scalar_in_block, yaml_set_top_level_block,
 };
 
 /// Hermes custom_providers 中由 AnyBridge 写入的条目前缀。
@@ -99,21 +99,7 @@ pub(in crate::commands::platforms) fn hermes_build_groups(entries: &[Value]) -> 
             "chat_completions"
         };
         let api_key = entry_string(entry, "apiKey");
-        // 供应商名：vendor 优先，缺失时回落 name（外部导入/旧数据可能只有 name）
-        let name = entry
-            .get("vendor")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty() && *s != "user" && *s != "custom")
-            .or_else(|| {
-                entry
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty() && *s != "user" && *s != "custom")
-            })
-            .unwrap_or("AnyBridge")
-            .to_string();
+        let name = entry_vendor_name(entry);
         if let Some(g) = groups.iter_mut().find(|g| {
             g.name == name && g.base_url == base_url && g.api_mode == api_mode && g.api_key == api_key
         }) {

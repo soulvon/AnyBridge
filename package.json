@@ -1,6 +1,6 @@
 {
   "name": "anybridge",
-  "version": "1.1.23",
+  "version": "1.1.25",
   "description": "Open-source desktop BYOK bridge for AI coding tools",
   "type": "module",
   "main": "sidecar/proxy-entry.js",
@@ -31,7 +31,6 @@
     "check:rust": "node scripts/check-rust-toolchain.mjs",
     "build:cursor-core": "npm run check:rust && python scripts/build/build_cursor_core.py",
     "check:cursor-core": "npm run check:rust && cargo check --config \"build.jobs=1\" --config \"build.incremental=false\" --manifest-path cursor-core/Cargo.toml --lib",
-    "check:cursor": "node scripts/check-cursor-proxy.mjs",
     "check:ui": "node scripts/check-ui.mjs",
     "check:i18n": "node scripts/check-i18n.mjs",
     "check:codex-detect": "node scripts/check-codex-detect.mjs",

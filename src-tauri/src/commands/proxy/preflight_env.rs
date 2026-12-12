@@ -1,6 +1,6 @@
 use std::path::Path;
 use std::sync::atomic::Ordering;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Manager};
 use super::*;
 use super::health_probes::*;
 use super::lifecycle::resolve_sidecar_path;
@@ -67,31 +67,6 @@ pub(super) fn run_proxy_preflight_inner(
     })
 }
 
-
-#[allow(dead_code)]
-pub(super) fn emit_preflight_report(app: &AppHandle, report: &ProxyPreflightReport) {
-    if report.ok {
-        let _ = app.emit(
-            "proxy-log",
-            LogLine {
-                level: "ok".into(),
-                msg: format!(
-                    "✅ 启动自检通过（目标: {}，警告: {}）",
-                    report.target_ide, report.warnings
-                ),
-            },
-        );
-    }
-    for issue in &report.issues {
-        let _ = app.emit(
-            "proxy-log",
-            LogLine {
-                level: issue.level.clone(),
-                msg: format!("启动自检: {}", issue.message),
-            },
-        );
-    }
-}
 
 pub fn preflight_proxy_impl(
     app: AppHandle,

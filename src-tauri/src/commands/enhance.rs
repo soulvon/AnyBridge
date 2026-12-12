@@ -15,6 +15,7 @@ mod cdp_themes;
 mod conflicts;
 mod github_detail;
 mod native_plugins;
+mod progress;
 #[cfg(test)]
 mod github_and_native_tests;
 #[cfg(test)]
@@ -26,6 +27,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Mutex, OnceLock};
+use tauri::AppHandle;
 
 use super::antigravity_localization::{
     hub_asar_path, hub_has_byok_patch, invalidate_status_cache, is_hub_localized, patch_hub_asar,
@@ -115,6 +117,8 @@ pub struct EnhanceUpdateInfo {
     pub latest_version: String,
     pub has_update: bool,
 }
+
+pub(super) use progress::EnhanceProgressEmitter;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct AsarContextViewerProbe {
@@ -489,12 +493,14 @@ pub(super) fn replace_dir_atomically(id: &str, staging: &Path, target: &Path) ->
 
 async fn ensure_context_viewer_installer(
     force_download: bool,
+    progress: &EnhanceProgressEmitter,
 ) -> Result<(PathBuf, Option<String>), String> {
     let dir = enhance_installer_dir(CONTEXT_VIEWER_ID);
     if !force_download && dir.join("cli.js").is_file() {
         return Ok((dir, None));
     }
 
+    progress.report("resolve", "正在获取上游最新版本…", 6);
     let tag = latest_release_tag(CONTEXT_VIEWER_REPO).await?;
     let clean_tag = tag.trim().to_string();
     if clean_tag.is_empty() {
@@ -505,10 +511,11 @@ async fn ensure_context_viewer_installer(
         CONTEXT_VIEWER_REPO, clean_tag
     );
     let filename = format!("anybridge_{}_{}.zip", CONTEXT_VIEWER_ID, clean_tag);
-    let noop_progress = |_: &str, _: u8| {};
+    let download_progress = |msg: &str, pct: u8| progress.report("download", msg, pct);
     let archive_path =
-        download_asset_with(&archive_url, &filename, &noop_progress, 10, 90).await?;
+        download_asset_with(&archive_url, &filename, &download_progress, 10, 85).await?;
 
+    progress.report("extract", "正在解压并校验安装器…", 88);
     let parent = dir
         .parent()
         .map(PathBuf::from)
@@ -540,6 +547,7 @@ async fn ensure_context_viewer_installer(
 
     let ver = read_installer_version(&dir).unwrap_or_else(|| normalize_version(&clean_tag));
     set_cached_latest_version(CONTEXT_VIEWER_ID, &ver);
+    progress.report("deploy", format!("安装器已就绪 v{ver}"), 90);
     Ok((dir, Some(ver)))
 }
 
@@ -664,14 +672,16 @@ fn restore_hub_patches_if_lost(
 
 #[tauri::command]
 pub async fn install_antigravity_enhance(
+    app: AppHandle,
     id: String,
     force_update: Option<bool>,
 ) -> Result<String, String> {
+    let progress = EnhanceProgressEmitter::new(Some(app), &id);
     if let Some(spec) = find_native_plugin_spec(&id) {
-        return install_native_plugin(spec, force_update.unwrap_or(false)).await;
+        return install_native_plugin(spec, force_update.unwrap_or(false), &progress).await;
     }
     if let Some(spec) = find_cdp_theme_spec(&id) {
-        return install_cdp_theme(spec, force_update.unwrap_or(false)).await;
+        return install_cdp_theme(spec, force_update.unwrap_or(false), &progress).await;
     }
     if id != CONTEXT_VIEWER_ID {
         return Err(format!("暂不支持该增强项：{id}"));
@@ -688,8 +698,10 @@ pub async fn install_antigravity_enhance(
         _ => false,
     };
     let need_download = force_update.unwrap_or(false) || !has_cli || cached_newer;
-    let (dir, downloaded_ver) = ensure_context_viewer_installer(need_download).await?;
+    let (dir, downloaded_ver) = ensure_context_viewer_installer(need_download, &progress).await?;
+    progress.report("install", "正在准备写入 Antigravity 安装包…", 90);
 
+    let blocking_progress = progress.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = super::inject_lock();
         let asar = hub_asar_path()
@@ -698,6 +710,7 @@ pub async fn install_antigravity_enhance(
         let hans_present = is_hub_localized(&asar);
         let asar_arg = asar.to_string_lossy().to_string();
 
+        blocking_progress.report("install", "正在写入 Antigravity 安装包…", 92);
         let (ok, text) = run_node(&dir, &["install", "--path", &asar_arg])?;
         if !ok {
             return Err(if text.trim().is_empty() {
@@ -707,8 +720,10 @@ pub async fn install_antigravity_enhance(
             });
         }
 
+        blocking_progress.report("verify", "正在校验补丁与备份…", 96);
         restore_hub_patches_if_lost(&asar, byok_present, hans_present)?;
         invalidate_status_cache();
+        blocking_progress.report("done", "安装完成", 100);
 
         if let Some(ver) = downloaded_ver {
             Ok(format!("已拉取上下文看板 v{ver}\n{}", text.trim()))
@@ -721,7 +736,8 @@ pub async fn install_antigravity_enhance(
 }
 
 #[tauri::command]
-pub async fn uninstall_antigravity_enhance(id: String) -> Result<String, String> {
+pub async fn uninstall_antigravity_enhance(app: AppHandle, id: String) -> Result<String, String> {
+    let progress = EnhanceProgressEmitter::new(Some(app), &id);
     if let Some(spec) = find_native_plugin_spec(&id) {
         return uninstall_native_plugin(spec).await;
     }
@@ -732,8 +748,9 @@ pub async fn uninstall_antigravity_enhance(id: String) -> Result<String, String>
         return Err(format!("暂不支持该增强项：{id}"));
     }
 
-    let (dir, _) = ensure_context_viewer_installer(false).await?;
+    let (dir, _) = ensure_context_viewer_installer(false, &progress).await?;
 
+    let blocking_progress = progress.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = super::inject_lock();
         let asar = hub_asar_path()
@@ -742,6 +759,7 @@ pub async fn uninstall_antigravity_enhance(id: String) -> Result<String, String>
         let hans_present = is_hub_localized(&asar);
         let asar_arg = asar.to_string_lossy().to_string();
 
+        blocking_progress.report("install", "正在剥离安装包补丁…", 40);
         let (ok, text) = run_node(&dir, &["restore", "--path", &asar_arg])?;
         if !ok {
             return Err(if text.trim().is_empty() {
@@ -751,8 +769,10 @@ pub async fn uninstall_antigravity_enhance(id: String) -> Result<String, String>
             });
         }
 
+        blocking_progress.report("verify", "正在校验原有补丁…", 90);
         restore_hub_patches_if_lost(&asar, byok_present, hans_present)?;
         invalidate_status_cache();
+        blocking_progress.report("done", "卸载完成", 100);
         Ok(text)
     })
     .await

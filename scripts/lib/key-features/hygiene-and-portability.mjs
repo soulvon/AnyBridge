@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { execSync } from 'node:child_process';
+import { execSync, spawnSync } from 'node:child_process';
 
 export function runTempFileDiscipline({ root, ok }) {
   const TEMP_PREFIX = /^(\.?tmp[-_]|temp[-_]|scratch|test[-_]|debug[-_]|probe|draft|untitled|new_|old_|check_)/i;
@@ -60,21 +60,30 @@ export function runCommitHygiene({ root, ok }) {
     ['src-tauri/target/', 'Rust 构建产物'],
     ['node_modules/', '依赖目录'],
   ];
+  const ignoreProbes = [
+    ...mustIgnore.map(([pat]) => `${pat}__probe__`),
+    'AGENTS.md',
+  ];
+  const ignoredSet = new Set();
+  const ignoreRes = spawnSync('git', ['check-ignore', '--stdin'], {
+    cwd: root,
+    input: ignoreProbes.join('\n') + '\n',
+    encoding: 'utf8',
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  if (ignoreRes.stdout) {
+    for (const line of ignoreRes.stdout.split(/\r?\n/)) {
+      const trimmed = line.trim().replace(/^"(.*)"$/, '$1');
+      if (trimmed) ignoredSet.add(trimmed);
+    }
+  }
   for (const [pat, label] of mustIgnore) {
-    let ignored = false;
-    try {
-      execSync(`git check-ignore -q "${pat}__probe__"`, { cwd: root, stdio: 'pipe' });
-      ignored = true;
-    } catch { ignored = false; }
+    const ignored = ignoredSet.has(`${pat}__probe__`);
     ok(`${pat} 被 gitignore 覆盖（${label}）`, ignored, ignored ? '' : '规则缺失或失效');
   }
 
   {
-    let ignored = false;
-    try {
-      execSync('git check-ignore -q AGENTS.md', { cwd: root, stdio: 'pipe' });
-      ignored = true;
-    } catch { ignored = false; }
+    const ignored = ignoredSet.has('AGENTS.md');
     ok('AGENTS.md 被 gitignore 覆盖（AI 操作手册不入库）', ignored, ignored ? '' : '规则缺失或失效');
   }
 
@@ -223,6 +232,17 @@ const CFG_UNIX_RE = /#!?\[cfg\([^\]]*(?:\bunix\b|target_os\s*=\s*"(?:linux|macos
 // 逐字符剥离 Rust 注释与字符串（含嵌套块注释、普通字符串、原始字符串 r#"..."# 与字符字面量），
 // 保留结构分隔符与标识符，避免原始字符串里的 `{`/`}` 干扰大括号作用域栈。
 function stripRustLine(line, state) {
+  if (
+    state.blockCommentDepth === 0
+    && state.rawHashes === null
+    && !state.inString
+    && !line.includes('"')
+    && !line.includes("'")
+    && !line.includes('//')
+    && !line.includes('/*')
+  ) {
+    return line;
+  }
   let out = '';
   let i = 0;
   const n = line.length;

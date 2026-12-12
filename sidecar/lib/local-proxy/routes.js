@@ -2,8 +2,7 @@
 // Claude Desktop role binding, Antigravity proxy resolution & /models listing.
 
 import fs from 'node:fs';
-import path from 'node:path';
-import { configDir } from '../config-dir.js';
+import { readByokConfigValues } from '../config-dir.js';
 import { codexAuthJsonPath } from '../codex-home.js';
 import { getCodexProxyRoutes, getProvidersJson, getProxyRoutes } from '../../config-cache.js';
 import { loadModelMapConfig, loadProviders } from '../../provider-pool.js';
@@ -11,32 +10,11 @@ import { fetchOfficialAntigravityRaw, isAntigravityPath, resolveAntigravityCusto
 import { inferApiFormatFromEndpoint, isOfficialGoogleGeminiNativeOnlyEndpoint } from '../google-gemini.js';
 
 export function readLocalConfig() {
-  try {
-    const file = path.join(configDir(), 'byok-config.json');
-    if (!fs.existsSync(file)) return {};
-    const json = JSON.parse(fs.readFileSync(file, 'utf8'));
-    return json && json.values && typeof json.values === 'object' ? json.values : {};
-  } catch (e) {
-    console.warn(`[local-proxy] failed to read config: ${e.message}`);
-    return {};
-  }
+  return readByokConfigValues({ warnLabel: 'local-proxy' });
 }
 
 export function readProvidersJson() {
   return getProvidersJson() || {};
-}
-
-export function resolveDefaultAntigravityModel(providersJson = readProvidersJson()) {
-  const state = providersJson.platforms?.['antigravity-ide'] || providersJson.platforms?.antigravity;
-  if (state?.providerId) {
-    const cfg = (providersJson.antigravityConfigs || []).find((c) => c.id === state.providerId);
-    if (cfg?.defaultModel) return cfg.defaultModel;
-    const p = (providersJson.providers || []).find((x) => x.id === state.providerId);
-    if (p?.defaultModel) return p.defaultModel;
-  }
-  const firstAg = (providersJson.antigravityConfigs || [])[0];
-  if (firstAg?.defaultModel) return firstAg.defaultModel;
-  return 'gemini-3-pro';
 }
 
 export function pathnameOf(req) {
@@ -194,19 +172,22 @@ function authToken(req) {
 }
 
 let _cachedCodexToken = null;
+let _cachedCodexPath = '';
 let _cachedCodexTokenMtime = 0;
 
 function readCodexOAuthToken() {
   try {
     const authPath = codexAuthJsonPath();
-    if (!fs.existsSync(authPath)) return null;
     const stat = fs.statSync(authPath);
     const mtime = stat.mtimeMs;
-    if (_cachedCodexToken && mtime === _cachedCodexTokenMtime) return _cachedCodexToken;
+    if (_cachedCodexToken && _cachedCodexPath === authPath && mtime === _cachedCodexTokenMtime) {
+      return _cachedCodexToken;
+    }
     const raw = fs.readFileSync(authPath, 'utf8');
     const json = JSON.parse(raw);
     const token = (json.OPENAI_API_KEY || json.access_token || '').replace(/^Bearer\s+/i, '').trim();
     _cachedCodexToken = token || null;
+    _cachedCodexPath = authPath;
     _cachedCodexTokenMtime = mtime;
     return _cachedCodexToken;
   } catch {
@@ -228,14 +209,19 @@ export function validateAuth(req) {
   return { ok: false, status: 401, message: 'AnyBridge 内置供应商 key 无效。' };
 }
 
-const RENAME_TEMPLATE_VARS = ['prefix', 'model', 'provider', 'suffix'];
+const RENAME_TEMPLATE_VARS = [
+  ['prefix', /\{prefix\}/g],
+  ['model', /\{model\}/g],
+  ['provider', /\{provider\}/g],
+  ['suffix', /\{suffix\}/g],
+];
 
 function renderProxyRouteIdTemplate(tpl, vars) {
   let out = String(tpl || '');
   for (let pass = 0; pass < 8; pass++) {
     const prev = out;
-    for (const k of RENAME_TEMPLATE_VARS) {
-      out = out.replace(new RegExp('\\{' + k + '\\}', 'g'), vars[k] == null ? '' : String(vars[k]));
+    for (const [k, re] of RENAME_TEMPLATE_VARS) {
+      out = out.replace(re, vars[k] == null ? '' : String(vars[k]));
     }
     if (out === prev) break;
   }
@@ -576,6 +562,30 @@ export function resolveAntigravityProxyModel(model, providers = loadProviders(),
   return buildAntigravityRouteFromCustomModel(customModel, requested, providers);
 }
 
+const _routeLookupCache = new WeakMap();
+
+function cachedExposedIdLookup(storeRoutes, kind, lookupOptions) {
+  const applyRename = lookupOptions.applyRename !== false;
+  const cacheKey = `${localProxyKind(kind)}:${applyRename ? 1 : 0}`;
+  const mapConfig = loadModelMapConfig();
+  const providers = loadProviders();
+  let perStore = _routeLookupCache.get(storeRoutes);
+  if (perStore) {
+    const entry = perStore.get(cacheKey);
+    if (entry && entry.mapConfig === mapConfig && entry.providers === providers) {
+      return entry.lookup;
+    }
+  }
+  const candidates = storeRoutes.filter((route) => routeSupportsKind(route, kind));
+  const lookup = buildExposedIdLookup(candidates, lookupOptions);
+  if (!perStore) {
+    perStore = new Map();
+    _routeLookupCache.set(storeRoutes, perStore);
+  }
+  perStore.set(cacheKey, { mapConfig, providers, lookup });
+  return lookup;
+}
+
 export function resolveProxyModel(model, kind, options = {}) {
   const scope = options.scope || 'default';
   if (scope === 'antigravity') {
@@ -590,11 +600,10 @@ export function resolveProxyModel(model, kind, options = {}) {
   if (!requested) return { error: '请求缺少 model，无法匹配内置模型列表。' };
 
   const routes = store.routes || [];
-  const candidates = routes.filter((route) => routeSupportsKind(route, kind));
   let lookup;
   const lookupOptions = { applyRename: options.applyRename !== false };
   try {
-    lookup = buildExposedIdLookup(candidates, lookupOptions);
+    lookup = cachedExposedIdLookup(routes, kind, lookupOptions);
   } catch (e) {
     return { error: e.message || String(e) };
   }

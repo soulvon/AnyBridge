@@ -72,6 +72,63 @@ pub fn find_tool(bin: &str) -> Option<PathBuf> {
     result
 }
 
+fn find_in_dirs<'a>(
+    dirs: impl IntoIterator<Item = &'a PathBuf>,
+    candidates: &[String],
+) -> Option<PathBuf> {
+    dirs.into_iter()
+        .flat_map(|d| candidates.iter().map(move |c| d.join(c)))
+        .find(|p| p.is_file())
+}
+
+/// 慢速扩展搜索目录（注册表 PATH + npm 全局前缀），进程级缓存一次，
+/// 避免 8+ 个 CLI 工具探测时重复 spawn reg.exe / npm.cmd。
+fn slow_search_dirs() -> &'static Vec<PathBuf> {
+    static DIRS: std::sync::OnceLock<Vec<PathBuf>> = std::sync::OnceLock::new();
+    DIRS.get_or_init(|| {
+        let mut dirs: Vec<PathBuf> = Vec::new();
+
+        // 注册表 PATH（仅 Windows：HKLM 系统级 + HKCU 用户级，展开 %VAR%）
+        #[cfg(windows)]
+        for key in [
+            r"HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment",
+            r"HKCU\Environment",
+        ] {
+            if let Ok(out) = std::process::Command::new("reg")
+                .args(["query", key, "/v", "Path"])
+                .hide_window()
+                .output()
+            {
+                let text = String::from_utf8_lossy(&out.stdout).to_string();
+                if let Some(line) = text.lines().find(|l| l.contains("Path")) {
+                    if let Some(raw) = line
+                        .split("REG_EXPAND_SZ")
+                        .nth(1)
+                        .or_else(|| line.split("REG_SZ").nth(1))
+                    {
+                        let expanded = expand_env_vars(raw.trim());
+                        dirs.extend(std::env::split_paths(&expanded));
+                    }
+                }
+            }
+        }
+
+        // npm 全局前缀（补充：spawn 成功才加，失败不致命）
+        if let Ok(out) = std::process::Command::new("npm")
+            .args(["prefix", "-g"])
+            .hide_window()
+            .output()
+        {
+            let prefix = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            if !prefix.is_empty() {
+                dirs.push(PathBuf::from(prefix));
+            }
+        }
+
+        dirs
+    })
+}
+
 fn find_tool_uncached(bin: &str) -> Option<PathBuf> {
     // npm 全局在 Windows 生成 .cmd shim（不是 .exe）——必须多后缀尝试，
     // 否则 PATH 里明明有 codex.cmd 却报「未安装」（实测踩中）。
@@ -80,11 +137,11 @@ fn find_tool_uncached(bin: &str) -> Option<PathBuf> {
     } else {
         vec![bin.to_string()]
     };
-    let mut dirs: Vec<PathBuf> = Vec::new();
+    let mut fast_dirs: Vec<PathBuf> = Vec::new();
 
     // 1. 当前进程 PATH
     if let Some(path_var) = std::env::var_os("PATH") {
-        dirs.extend(std::env::split_paths(&path_var));
+        fast_dirs.extend(std::env::split_paths(&path_var));
     }
 
     // 2. 静态标准目录（无需 spawn，覆盖 99% 的安装位置）
@@ -104,49 +161,17 @@ fn find_tool_uncached(bin: &str) -> Option<PathBuf> {
             home.join(".npm-global"),
             home.join("AppData").join("Local").join("Programs"),
         ] {
-            dirs.push(d);
+            fast_dirs.push(d);
         }
     }
 
-    // 3. 注册表 PATH（HKLM 系统级 + HKCU 用户级，展开 %VAR%）
-    for key in [
-        r"HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment",
-        r"HKCU\Environment",
-    ] {
-        if let Ok(out) = std::process::Command::new("reg")
-            .args(["query", key, "/v", "Path"])
-            .hide_window()
-            .output()
-        {
-            let text = String::from_utf8_lossy(&out.stdout).to_string();
-            if let Some(line) = text.lines().find(|l| l.contains("Path")) {
-                if let Some(raw) = line
-                    .split("REG_EXPAND_SZ")
-                    .nth(1)
-                    .or_else(|| line.split("REG_SZ").nth(1))
-                {
-                    let expanded = expand_env_vars(raw.trim());
-                    dirs.extend(std::env::split_paths(&expanded));
-                }
-            }
-        }
+    // 快速层命中直接短路返回（0 子进程，微秒级）
+    if let Some(found) = find_in_dirs(&fast_dirs, &candidates) {
+        return Some(found);
     }
 
-    // 4. npm 全局前缀（补充：spawn 成功才加，失败不致命）
-    if let Ok(out) = std::process::Command::new("npm")
-        .args(["prefix", "-g"])
-        .hide_window()
-        .output()
-    {
-        let prefix = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        if !prefix.is_empty() {
-            dirs.push(PathBuf::from(prefix));
-        }
-    }
-
-    dirs.into_iter()
-        .flat_map(|d| candidates.iter().map(move |c| d.join(c)))
-        .find(|p| p.is_file())
+    // 3+4. 慢速扩展目录（注册表 PATH + npm prefix -g，进程级 OnceLock 缓存）
+    find_in_dirs(slow_search_dirs(), &candidates)
 }
 
 /// 展开 %VAR% 环境变量（注册表 PATH 里的写法）。
@@ -229,19 +254,30 @@ fn failed_probes() -> &'static Mutex<HashMap<String, ()>> {
 /// package.json 拿版本——零子进程（magpie npmVersion 思路：npm 装的 CLI
 /// 其包版本即安装版本，不必运行二进制）。返回 None 时调用方回退跑 --version。
 fn npm_shim_version(bin_path: &std::path::Path, npm_package: &str) -> Option<String> {
-    // 从 bin 向上找最近的 node_modules 目录（<prefix>/node_modules/.bin/foo → node_modules）
-    let mut cur = bin_path.parent()?;
-    let node_modules: &std::path::Path = loop {
-        if cur.file_name().and_then(|s| s.to_str()) == Some("node_modules") {
-            break cur;
+    let mut bases: Vec<PathBuf> = Vec::new();
+    // Windows 全局 npm shim 位于 <prefix>/<bin>.cmd，包在同级 <prefix>/node_modules/<pkg>
+    let is_cmd_shim = bin_path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat"))
+        .unwrap_or(false);
+    if is_cmd_shim {
+        if let Some(parent) = bin_path.parent() {
+            bases.push(parent.join("node_modules"));
         }
-        cur = cur.parent()?;
-    };
-    for base in [
-        node_modules.to_path_buf(),
-        // 双层布局：prefix 被用户设成 .../node_modules 时包在其下再一层
-        node_modules.join("node_modules"),
-    ] {
+    }
+    // 兼容 <prefix>/node_modules/.bin/foo → 向上查找 node_modules
+    let mut cur = bin_path.parent();
+    while let Some(dir) = cur {
+        if dir.file_name().and_then(|s| s.to_str()) == Some("node_modules") {
+            bases.push(dir.to_path_buf());
+            // 双层布局：prefix 被用户设成 .../node_modules 时包在其下再一层
+            bases.push(dir.join("node_modules"));
+            break;
+        }
+        cur = dir.parent();
+    }
+    for base in bases {
         let pkg_json = base.join(npm_package).join("package.json");
         let Ok(raw) = std::fs::read_to_string(&pkg_json) else {
             continue;

@@ -110,23 +110,6 @@ impl Stashed {
         }
     }
 
-    /// 从 jsonc_edit 的标量构造（保形路径共用同一判定逻辑）。
-    /// Raw（对象/数组原文本）不经此转换——对象级字段用 raw JSON 字符串比对。
-    #[allow(dead_code)]
-    pub fn from_jsonc(v: &crate::commands::jsonc_edit::JsoncValue) -> Option<Self> {
-        match v {
-            crate::commands::jsonc_edit::JsoncValue::Str(s) => Some(Stashed::Str(s.clone())),
-            crate::commands::jsonc_edit::JsoncValue::Bool(b) => Some(Stashed::Bool(*b)),
-            crate::commands::jsonc_edit::JsoncValue::Num(n) => Some(Stashed::Num(*n)),
-            crate::commands::jsonc_edit::JsoncValue::Object(m) => {
-                Some(Stashed::Json(serde_json::Value::Object(m.clone()).to_string()))
-            }
-            crate::commands::jsonc_edit::JsoncValue::Array(a) => {
-                Some(Stashed::Json(serde_json::Value::Array(a.clone()).to_string()))
-            }
-            crate::commands::jsonc_edit::JsoncValue::Raw(_) => None,
-        }
-    }
 }
 
 /// 一次 apply 的字段计划：路径、apply 前现值、本次写入值。

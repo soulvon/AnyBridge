@@ -1,5 +1,5 @@
 use std::time::Duration;
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, State};
 
 use super::*;
 use super::service_and_cmds::{
@@ -18,68 +18,6 @@ pub async fn start_proxy(
     tauri::async_runtime::spawn_blocking(move || start_proxy_service_impl(app))
         .await
         .map_err(|e| format!("启动网关服务任务失败: {e}"))?
-}
-
-#[allow(dead_code)]
-pub fn stop_proxy_impl(
-    app: AppHandle,
-    _target_ide: Option<String>,
-) -> Result<RestoreReport, String> {
-    let state = app.state::<ProxyState>();
-    let mut child_guard = lock_or_recover(&state.child);
-    if let Some(child) = child_guard.as_ref() {
-        // 先确认进程已退出，再释放句柄或还原 IDE，避免代理仍运行时状态已被误报为停止。
-        match child.kill()? {
-            StopOutcome::Exited => {}
-            StopOutcome::Pending { pid, waited_ms } => {
-                // 进程还活着就还原 IDE 配置会立刻被运行中的网关重新改写，这里如实报错。
-                return Err(format!(
-                    "{}；IDE 配置未还原，请稍后重试停止网关",
-                    unconfirmed_stop_hint(pid, waited_ms)
-                ));
-            }
-        }
-        // 还原 IDE 配置：使用 start_proxy 时保存的 target_ide，
-        // 而非重新检测或参数传入值——确保还原目标与打补丁时一致。
-        let target = lock_or_recover(&state.target_ide).clone();
-        *child_guard = None;
-        *lock_or_recover(&state.target_ide) = String::new();
-        *lock_or_recover(&state.ports) = None;
-        if target.is_empty() || (target != "windsurf" && target != "devin" && target != "cursor") {
-            eprintln!("[stop_proxy] target_ide 异常: '{}', 跳过还原", target);
-            let _ = app.emit("proxy-stopped", ());
-            return Ok(RestoreReport::default());
-        }
-        let report = restore_all(&state, &target);
-
-        // 如果还原有警告，通过事件通知前端（同时返回值也携带报告）。
-        if report.has_warning() {
-            let mut warnings = Vec::new();
-            if !report.ide_config.starts_with("ok") {
-                warnings.push(report.ide_config.clone());
-            }
-            if !report.workbench_inject.starts_with("ok") {
-                warnings.push(report.workbench_inject.clone());
-            }
-            if !report.cursor_auth.starts_with("ok") {
-                warnings.push(report.cursor_auth.clone());
-            }
-            let _ = app.emit(
-                "proxy-log",
-                LogLine {
-                    level: "warn".into(),
-                    msg: format!("⚠ 还原警告: {}", warnings.join("；")),
-                },
-            );
-        }
-
-        // 通知前端代理已停止（与监控线程的 proxy-stopped 对齐）
-        let _ = app.emit("proxy-stopped", ());
-
-        Ok(report)
-    } else {
-        Err("网关未运行".into())
-    }
 }
 
 #[tauri::command]
@@ -299,14 +237,24 @@ pub(super) fn running_sidecar_process_names() -> Vec<String> {
     running
 }
 
+fn loopback_stats_client() -> Result<&'static reqwest::Client, String> {
+    static CLIENT: std::sync::OnceLock<Result<reqwest::Client, String>> = std::sync::OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            reqwest::Client::builder()
+                .no_proxy()
+                .timeout(std::time::Duration::from_secs(3))
+                .build()
+                .map_err(|e| e.to_string())
+        })
+        .as_ref()
+        .map_err(|e| e.clone())
+}
+
 #[tauri::command]
 pub async fn get_stats(state: State<'_, ProxyState>) -> Result<serde_json::Value, String> {
     let port = active_or_configured_ports(state.inner()).api_port;
-    let client = reqwest::Client::builder()
-        .no_proxy()
-        .timeout(std::time::Duration::from_secs(3))
-        .build()
-        .map_err(|e| e.to_string())?;
+    let client = loopback_stats_client()?;
     let resp = client
         .get(format!("http://127.0.0.1:{}/__byok/stats", port))
         .send()

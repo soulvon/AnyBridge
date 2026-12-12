@@ -64,6 +64,7 @@ import {
   runAgentSpecChecks,
   runRegressionAssertions,
 } from './lib/key-features/regression-and-agent.mjs';
+import { checkJsSyntax } from './lib/js-syntax-check.mjs';
 
 const ctx = { root, ok, warn, section };
 
@@ -97,10 +98,10 @@ section('UI 脚本语法');
 const scriptsDir = path.join(root, 'ui', 'assets', 'scripts');
 for (const f of fs.readdirSync(scriptsDir).filter(f => f.endsWith('.js'))) {
   try {
-    execSync(`node --check "${path.join(scriptsDir, f)}"`, { stdio: 'pipe' });
+    checkJsSyntax(path.join(scriptsDir, f), { sourceType: 'module', root });
     ok(f, true);
   } catch (e) {
-    ok(f, false, (e.stderr || '').slice(0, 200));
+    ok(f, false, String(e && e.message ? e.message : e).slice(0, 200));
   }
 }
 
@@ -161,12 +162,15 @@ section('UI 设计铁律守卫（ui-src + ui/assets）');
   collectUi('ui/assets');
   ok('UI 源文件可扫描', uiFiles.length > 0, '未收集到 ui-src / ui-assets 文件');
 
+  const uiFileContents = uiFiles.map((rel) => ({
+    file: rel,
+    src: fs.readFileSync(path.join(root, rel), 'utf8'),
+  }));
   const scanUi = (re) => {
     const hits = [];
-    for (const rel of uiFiles) {
-      const src = fs.readFileSync(path.join(root, rel), 'utf8');
+    for (const { file, src } of uiFileContents) {
       const m = src.match(re);
-      if (m && m.length) hits.push({ file: rel, count: m.length });
+      if (m && m.length) hits.push({ file, count: m.length });
     }
     return hits;
   };

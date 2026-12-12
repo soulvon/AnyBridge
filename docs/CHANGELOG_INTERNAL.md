@@ -9,6 +9,27 @@
 > - `CHANGELOG.md`：一屏能读完、用户能看懂、只讲"你会得到什么"。一个版本 2-4 条。
 > - 本文件：可以写 `hudsucker=debug`、`passthroughParams`、栈追踪、判据与测试名。
 
+## v1.1.25（增强插件面板按扩展中心模式重做：大卡片、进度回卡、失败重试与按程序版本判定更新）
+
+- **交互重做**：弹窗放宽到 1000px 两列大卡片，卡片头（图标/标题/版本胶囊/状态徽标）+ 描述 + 底部操作条（次要：详情、检查更新；主要：安装/更新到 vX、卸载）；`is-single` 单列、窄屏（<980px）自动回落单列；`hidden` 被 `.btn-primary{display:inline-flex}` 压过，补 `#modal .head-btn[hidden]{display:none}`。
+- **执行态与健壮性（`antigravity_enhance_ops.js`）**：每项独立 `ops` 状态机（running/failed），后端新增 `enhance-progress` 事件（`enhance/progress.rs`）贯穿三条安装链路（context-viewer asar / 原生插件 / CDP 主题），下载阶段复用 `download_asset_with` 的镜像测速回调，前端按 `id` 局部 patch 进度条不整表重渲染；失败原因留在卡片并提供重试（沿用上次动作与 forceUpdate）；安装后复核 `installed` 判据，未生效直接判失败；卸载后仍 installed 同样判失败；版本未变化记 warn。
+- **更新判定与探测**：`hasUpdate` 以「本地程序版本 < 上游最新」为准，与是否已装进客户端解耦，未安装也显示 `→ vX` 与「更新到 vX」；未安装安装时强制 `forceUpdate=true` 拉上游最新；打开面板/刷新并行静默探测全部条目（`autoCheckEnhanceUpdates`），检查更新改为 `Promise.all` + 每卡 `checking` 加载态，不再走全局 busy 冻结；`全部更新` 从列表汇总条移到弹窗头部（`antigravityEnhanceUpdateAllBtn`），无更新时隐藏。
+- **拆分与门控**：新增 `ui/assets/scripts/platforms/antigravity_enhance_ops.js`、`ui/assets/styles/platforms/antigravity-enhance-ops.css`、`src-tauri/src/commands/enhance/progress.rs`（三个文件都逼近 800 行硬限），同步 `55-platforms.js` 与 `check-ui.mjs` 导入顺序；`docs/pitfalls.json` 追加 `ag-enhance-badge-html-escaped-and-op-feedback`（徽标须传文本+色调、更新判据与安装态解耦）。
+- **验证**：`npm run check:fast`（342）、`npm run test:unit`（436）、`antigravity-settings-and-enhance.test.mjs`（含失败重试、批量更新串行、未安装也须给更新按钮、单卡检查不冻结其它卡）、`cargo test --lib commands::enhance`（17）、浏览器回归 9/9（宽度断言同步为 900~1040px）。
+
+## v1.1.24（核心热路径全面提速与 2.9 万行无用/重复代码无损瘦身）
+
+- **四条核心热路径提速**：
+  1. **门禁与语法校验（`scripts/lib/js-syntax-check.mjs`、`check-ui.mjs`、`build-ui.mjs`、`check-key-features.mjs`、`hygiene-and-portability.mjs`）**：单进程复用既有 `acorn` + `vm.Script` 替代 147 次串行 `node --check` 子进程，语法检查 ~43.5s → ~150ms（~290x），`check:ui` 46.8s → 1.88s（~25x），`check:fast` ~65s → 8.06s（~8x）；合并 5 次 `git check-ignore` 为单次 `--stdin`，`uiFiles` 内存预读复用。
+  2. **Sidecar 本地网关热路径（`sidecar/lib/config-dir.js`、`config-cache.js`、`local-proxy/routes.js`、`stats.js`、`system-proxy.js`、`usage-ledger.js`）**：`readByokConfigValues` 与 `config-cache.js` 改用 `statSync(bigint)` 先比 `file + mtimeNs + size` 再读盘（`readLocalConfig` ×1000：329.9ms → 16.2ms）；`routes.js` 预编译模板正则并用 `WeakMap` 建 O(1) 路由索引（`resolveProxyModel` ×5000：6231ms → 163.8ms，38x）；`stats.js` 去重重复 `estCostUsd` 计算并改非阻塞异步紧凑 JSON 落盘；`usage-ledger.js` 缓存目录创建与分钟级日期键。
+  3. **Rust 后端探测与平台扫描（`src-tauri/src/commands/version_probe/mod.rs`、`platforms/detect.rs`、`proxy/commands_and_cleanup.rs`）**：`find_tool_uncached` 分层短路免除高频子进程派生，慢探针 `OnceLock` 缓存，修复 Windows 全局 `.cmd` shim 同级 `node_modules` 直读跳过 `node --version`；`detect_platforms_sync` 改用 `std::thread::scope` 并行扫描 13 平台并保序输出；`get_stats` 复用 `OnceLock` 回环 `reqwest::Client`。
+  4. **UI 冷启动并行化（`ui/assets/scripts/90-init.js`、`runtime/ide-takeover.js`）**：消除 2 次重复 `load_config` 与重复状态刷新，独立初始化与事件监听改为 `Promise.all` 并行，版本更新检测移出首屏主路径。
+- **无损去重与已退役模块切除（累计净减约 2.9 万行）**：
+  1. 删除与 Windsurf 97.7% 重复的 `devin-localization-baseline.js`（-5,365 行 / -336 KB），由 `app_localization/mod.rs` `OnceLock` 动态派生；抽离公共 HTML 模板 `ui-src/partials/components/platform-model-table-and-json.html`（`ui/index.html` 0 字节 diff）；清理 Rust `proxy/` 零调用死函数及重复路径归一化与 Sidecar 零引用死导出。
+  2. 切除已停用的旧版 JS Cursor MITM（`sidecar/cursor-proxy.js`、`sidecar/lib/cursor/`、`scripts/check-cursor-proxy.mjs`、`scripts/lib/cursor-proxy/`，23 文件 / 7,726 行）。
+  3. 切除 `cursor-core` 未启用的 Deno 插件系统（`cursor-core/plugins/build-in/`、`cursor-core/src/plugin/`，61 文件 / 12,419 行）及上游独立控制台路由/旧迁移存储（`control/{plugins,models,calls,overview}.rs`、`store/{legacy_config,overview,storage}.rs` 等，同步移除 `zip`/`serde_yaml`/`tower-http/cors` 依赖）；保留经验证真实在线的 `semble-core` 语义搜索与 CA/账号还原链路。
+- **验证**：全量 `npm run verify`（436/436 Node 单测 + 397/397 `src-tauri` 单测 + 107 坑点守卫 + 0 warning）、`cursor-core` 全量单元与集成测试、`npm run test:ui`（9/9 浏览器回归 + 6/6 真 Sidecar 交互 E2E，0 报错）与独立进程多协议/热更新冒烟全部通过。
+
 ## v1.1.23（全局出站代理三端贯通、Cursor 同名路由防重与界面降噪）
 
 - **全局出站代理三端贯通与 Cursor BYOK 翻墙修复**：

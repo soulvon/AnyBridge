@@ -48,42 +48,16 @@ fn cli_model_details_use_local_routing_credentials() {
 }
 
 #[test]
-fn cli_plugin_model_details_use_local_routing_credentials() {
-    let details = usable_plugin_model(&PluginModelDescriptor {
-        id: "plugin:test/provider/model".into(),
-        plugin_id: "plugin:test".into(),
-        plugin_name: "Test Plugin".into(),
-        provider_id: "provider".into(),
-        model_id: "model".into(),
-        display_name: "Plugin Model".into(),
-        description: None,
-        icon: String::new(),
-        provider_type: "test".into(),
-        max_output_tokens: None,
-        images: false,
-        enabled: true,
-    });
-    assert_eq!(details.model_id, "plugin:test/provider/model");
-    let agent::model_details::Credentials::ApiKeyCredentials(credentials) =
-        details.credentials.expect("API credentials")
-    else {
-        panic!("expected API key credentials");
-    };
-    assert_eq!(credentials.api_key, CLI_LOCAL_MODEL_API_KEY);
-    assert_eq!(credentials.base_url, None);
-}
-
-#[test]
 fn cli_default_responses_use_the_local_model_hash() {
     let models = vec![model()];
-    let details = default_model_details(&models, &[]).expect("default model");
+    let details = default_model_details(&models).expect("default model");
     assert_eq!(details.model_id, "local-model-hash");
 
-    let response = default_model_response(&models, &[]);
+    let response = default_model_response(&models);
     assert_eq!(response.model, "local-model-hash");
     assert_eq!(response.thinking_model, "local-model-hash");
 
-    let nudge = default_model_nudge_response(&models, &[]);
+    let nudge = default_model_nudge_response(&models);
     assert_eq!(
         nudge.models_with_no_default_switch,
         vec!["local-model-hash"]

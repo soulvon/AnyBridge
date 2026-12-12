@@ -145,21 +145,4 @@ export function rpcAuditLog(entry) {
   });
 }
 
-/**
- * 读取最近的 MITM 日志
- * @param {number} count - 读取最近 N 条
- * @returns {object[]}
- */
-export function readRecentMitmLogs(count = 50) {
-  try {
-    const content = fs.readFileSync(logFile(), 'utf8');
-    const lines = content.trim().split('\n').filter(Boolean);
-    return lines.slice(-count).map(l => {
-      try { return JSON.parse(l); } catch { return null; }
-    }).filter(Boolean);
-  } catch {
-    return [];
-  }
-}
-
 export { LOG_DIR, RPC_AUDIT_DIR };

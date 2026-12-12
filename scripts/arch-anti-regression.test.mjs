@@ -107,6 +107,7 @@ test('Sidecar 架构防退化：5 个死模块与 inject-models.js 已删、不�
     'sidecar/handlers/embeddings.js',
     'sidecar/retry.js',
     'sidecar/inject-models.js',
+    'sidecar/cursor-proxy.js',
   ]) {
     assert.equal(fs.existsSync(path.join(ROOT, dead)), false, `死模块 ${dead} 必须保持删除状态`);
   }
@@ -122,10 +123,6 @@ test('Sidecar 架构防退化：5 个死模块与 inject-models.js 已删、不�
   }
 
   // 验证 UTF-8 多字节截断修复不再退化为裸字符串直拼
-  const cursorCommon = readRepo('sidecar/lib/cursor/common.js');
-  assert.match(cursorCommon, /createSSEParser/);
-  assert.equal(/buffer\s*\+=\s*chunk\.toString\(['"]utf8['"]\)/.test(cursorCommon), false);
-
   const pluginLoader = readRepo('sidecar/plugin-loader.js');
   assert.match(pluginLoader, /Buffer\.concat\(chunks\)\.toString\(['"]utf8['"]\)/);
 

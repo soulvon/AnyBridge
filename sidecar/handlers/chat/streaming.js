@@ -17,8 +17,6 @@ import {
 import {
   buildAnthropicUpstreamSpec,
   buildGeminiUpstreamSpec,
-  buildOpenAIChatUpstreamSpec,
-  buildOpenAIResponsesUpstreamSpec,
   selectOpenAISpecBuilder,
 } from './upstream-builders.js';
 import {
@@ -518,16 +516,4 @@ export async function streamGemini(req, res, opts) {
 
 export async function streamOpenAI(req, res, opts) {
   return runStreamingUpstream(req, res, opts, selectOpenAISpecBuilder(opts.conn, false));
-}
-
-export async function streamOpenAIChatCompletions(req, res, opts) {
-  return runStreamingUpstream(req, res, opts, buildOpenAIChatUpstreamSpec);
-}
-
-export function requestOpenAIResponsesBuffered(req, res, opts) {
-  return runBufferedUpstream(req, res, opts, buildOpenAIResponsesUpstreamSpec);
-}
-
-export function requestOpenAIChatCompletionsBuffered(req, res, opts) {
-  return runBufferedUpstream(req, res, opts, buildOpenAIChatUpstreamSpec);
 }

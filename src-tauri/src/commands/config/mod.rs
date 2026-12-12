@@ -10,6 +10,7 @@ mod types;
 
 pub use probe_conn::*;
 pub use probe_vision::*;
+pub(crate) use probe_vision::{normalize_anthropic_api_path, normalize_openai_api_path};
 pub(crate) use conversions::infer_wire_api_from_api_path;
 pub use types::*;
 

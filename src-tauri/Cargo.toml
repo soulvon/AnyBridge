@@ -1,6 +1,6 @@
 [package]
 name = "anybridge"
-version = "1.1.23"
+version = "1.1.25"
 description = "AnyBridge desktop client"
 authors = ["soulvon"]
 edition = "2021"

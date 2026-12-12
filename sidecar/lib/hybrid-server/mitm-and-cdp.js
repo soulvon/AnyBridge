@@ -221,7 +221,6 @@ export function createMitmInternalServer({
   mitmUpstreamHost,
   MITM_ENABLED,
   MITM_CERT_FINGERPRINT,
-  handleCursorRequest,
   BLOCKED_TELEMETRY_METHODS,
   rpcAuditLog,
   buildPreflightOkResponse,
@@ -250,14 +249,6 @@ export function createMitmInternalServer({
     req.on('data', c => chunks.push(c));
     req.on('end', () => {
       const body = Buffer.concat(chunks);
-      if (handleCursorRequest(req, res, body, {
-        id,
-        source: 'mitm',
-        upstreamHost,
-        log: (line) => console.log(`[${now()}] #${id} ${line}`),
-      })) {
-        return;
-      }
 
       if (handleCommonCodeiumAndChatRoutes(req, res, body, {
         id,

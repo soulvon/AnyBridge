@@ -57,16 +57,58 @@ pub(super) const LANG_PACK_DIR_PREFIX: &str = "ms-ceintl.vscode-language-pack-zh
 pub(super) const LANG_PACK_EXTENSION_ID: &str = "ms-ceintl.vscode-language-pack-zh-hans";
 
 /// 内置基线（离线兜底）：
-/// - windsurf-localization-baseline.js / devin-localization-baseline.js：
-///   Windsurf/Devin 专用**完整汉化模块**（引擎 + 820/817 条人工词典，源自 Kite
-///   windsurf/devin-better.js 的汉化模块，经 v8.x 长期实战打磨）。这两个平台
-///   的专有 UI（设置页内容、Cascade/Codebuddy 面板、输入区、Plan/Quota 等）
-///   只有这套词典覆盖得全，VS Code 官方语言包只翻核心。
+/// - windsurf-localization-baseline.js：
+///   Windsurf/Devin 共享**完整汉化模块**（引擎 + 820+ 条人工词典，源自 Kite
+///   windsurf/devin-better.js 的汉化模块，经 v8.x 长期实战打磨）。Devin 版按需
+///   由 `devin_baseline_script()` 从同一份基线替换品牌词并注入 Devin 专属词条，
+///   消除两份 5400 行 98% 重复的静态副本与漂移。
 /// - cursor/antigravity-ide：内置引擎模板 + 平台词典 JSON 组装（词典量较小）。
 pub(super) const BASELINE_SCRIPT: &str = include_str!("../windsurf-localization-baseline.js");
-pub(super) const DEVIN_BASELINE_SCRIPT: &str = include_str!("../devin-localization-baseline.js");
 pub(super) const CURSOR_BASELINE_DICT: &str = include_str!("../cursor-dictionary-baseline.json");
 pub(super) const AG_IDE_BASELINE_DICT: &str = include_str!("../antigravity-ide-dictionary-baseline.json");
+
+/// Devin 专属补充词条（插入到共享基线的 TRANSLATIONS Map 中）。
+const DEVIN_EXTRA_ENTRIES: &str = r#"
+		// ========== Devin 专属菜单与 App settings ==========
+		['Hide configuration', '隐藏配置'],
+		['Show configuration', '显示配置'],
+		['Disable', '禁用'],
+		['Enable', '启用'],
+		['Uninstall', '卸载'],
+		['App settings', '应用设置'],
+		['Search settings...', '搜索设置...'],
+		['Share terminal activity', '共享终端活动'],
+		['Let Devin see commands and output from your integrated terminal.', '让 Devin 查看集成终端中的命令与输出。'],
+		['Share user edits', '共享用户编辑'],
+		['Let Devin see which files you edit and create in your workspace, and let a Devin Cloud session read unsaved edits when it reads a file on this machine.', '让 Devin 查看你在工作区中编辑和创建的文件；Devin Cloud 会话读取本机文件时也可读取未保存的编辑。'],
+		['Run save actions on agent edits', '对智能体编辑执行保存操作'],
+		['Run format-on-save and code actions on save (e.g. gofmt) when Devin edits a file.', '当 Devin 编辑文件时，执行保存时的格式化与代码操作（如 gofmt）。'],
+		['Agent notifications', '智能体通知'],
+		['Notify when an agent session finishes or needs your input while in the background', '智能体会话结束或在后台需要你输入时通知'],
+		['Remote agent hosts', '远程智能体主机'],
+		['Connect to agents on remote machines over SSH.', '通过 SSH 连接远程机器上的智能体。'],
+		['Connect on startup', '启动时连接'],
+		['Connect to saved hosts automatically on startup.', '启动时自动连接已保存的主机。'],
+		['Auto-fix lints', '自动修复 lint'],
+		['Devin detects lint errors from its own edits and may fix them automatically. May increase tool usage', 'Devin 检测自身编辑产生的 lint 错误并自动修复。可能增加工具使用量。'],
+		['Devin continues past the invocation limit without prompting; otherwise it stops and asks you to continue', 'Devin 在达到调用上限后继续而不提示；否则会停下并询问是否继续。'],
+"#;
+
+/// 从共享基线派生 Devin 完整汉化脚本（进程级 OnceLock 缓存）：
+/// 精确替换大写品牌词 `Windsurf` → `Devin`（保留 `.windsurf/`、`Client windsurf:` 等小写路径/协议原文）
+/// 并注入 Devin 专属 App settings / 菜单词条。
+pub(super) fn devin_baseline_script() -> &'static str {
+    static DEVIN_SCRIPT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    DEVIN_SCRIPT.get_or_init(|| {
+        let mut out = BASELINE_SCRIPT.replace("Windsurf", "Devin");
+        let marker = "const TRANSLATIONS = new Map([";
+        if let Some(idx) = out.find(marker) {
+            let insert_at = idx + marker.len();
+            out.insert_str(insert_at, DEVIN_EXTRA_ENTRIES);
+        }
+        out
+    })
+}
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]

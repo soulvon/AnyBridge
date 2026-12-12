@@ -336,4 +336,27 @@ describe('config-cache model-map enhancement', () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('readByokConfigValues reflects immediate disk updates and caches unchanged reads', async () => {
+    const { readByokConfigValues } = await import('./lib/config-dir.js');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'anybridge-byok-cfg-'));
+    const previousConfigDir = process.env.BYOK_CONFIG_DIR;
+    process.env.BYOK_CONFIG_DIR = dir;
+    try {
+      assert.deepEqual(readByokConfigValues(), {});
+      const cfgPath = path.join(dir, 'byok-config.json');
+      fs.writeFileSync(cfgPath, JSON.stringify({ values: { LOCAL_PROXY_KEY: 'k1' } }), 'utf8');
+      const v1 = readByokConfigValues();
+      assert.equal(v1.LOCAL_PROXY_KEY, 'k1');
+      assert.equal(readByokConfigValues(), v1, '未变更文件应命中同一缓存引用');
+
+      fs.writeFileSync(cfgPath, JSON.stringify({ values: { LOCAL_PROXY_KEY: 'k2-longer' } }), 'utf8');
+      const v2 = readByokConfigValues();
+      assert.equal(v2.LOCAL_PROXY_KEY, 'k2-longer', '文件改写后必须零延迟失效');
+    } finally {
+      if (previousConfigDir === undefined) delete process.env.BYOK_CONFIG_DIR;
+      else process.env.BYOK_CONFIG_DIR = previousConfigDir;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

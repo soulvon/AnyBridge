@@ -677,7 +677,18 @@ pub(crate) async fn download_asset_with(
         last_err = mirror_err;
     }
 
-    Err(format!("所有镜像下载均失败，最后错误: {}", last_err))
+    // 3. 镜像全挂时直连原始地址兜底：镜像站被限流/封禁（典型是 403）时，本机代理往往仍能直连
+    on_progress("镜像均不可用，改为直连原始地址重试...", base_percent);
+    match download_from_url(url, &tmp, on_progress, base_percent, end_percent).await {
+        Ok(()) => Ok(tmp),
+        Err(direct_err) => {
+            let _ = tokio::fs::remove_file(&tmp).await;
+            Err(format!(
+                "所有镜像下载均失败，最后错误: {}；直连原始地址也失败: {}",
+                last_err, direct_err
+            ))
+        }
+    }
 }
 
 /// 解析 GitHub 发布包的真实下载地址（插件部署复用，避免各处重复实现）。

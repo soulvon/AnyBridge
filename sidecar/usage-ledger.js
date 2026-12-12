@@ -12,6 +12,9 @@ import { configDir } from './lib/config-dir.js';
 const USAGE_DIR = 'usage';
 const DEFAULT_RETENTION_DAYS = 90;
 let lastCleanupDay = '';
+let ensuredUsageDir = '';
+let cachedDayKey = '';
+let cachedDayBucket = -1;
 
 // 账本字段白名单：新增字段必须显式加到这里，杜绝把 body/header 误写进账本。
 const LEDGER_FIELDS = [
@@ -27,7 +30,12 @@ function usageDir() {
 }
 
 function dayKey(ts = Date.now()) {
-  return new Date(ts).toISOString().slice(0, 10);
+  const bucket = Math.floor(ts / 60_000);
+  if (bucket === cachedDayBucket && cachedDayKey) return cachedDayKey;
+  const key = new Date(ts).toISOString().slice(0, 10);
+  cachedDayBucket = bucket;
+  cachedDayKey = key;
+  return key;
 }
 
 function ledgerPath(day = dayKey()) {
@@ -79,12 +87,17 @@ export function appendRecord(summary) {
   }
   const day = dayKey(summary.finishedAt || Date.now());
   const line = JSON.stringify(pickLedgerFields(summary));
+  const dir = usageDir();
   try {
-    fs.mkdirSync(usageDir(), { recursive: true });
+    if (ensuredUsageDir !== dir) {
+      fs.mkdirSync(dir, { recursive: true });
+      ensuredUsageDir = dir;
+    }
     cleanupIfNeeded();
     fs.appendFileSync(ledgerPath(day), line + '\n', 'utf8');
     return true;
   } catch (e) {
+    ensuredUsageDir = '';
     console.error(`[usage-ledger] write failed: ${e.message}`);
     return false;
   }

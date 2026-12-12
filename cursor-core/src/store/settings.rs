@@ -8,7 +8,6 @@ use super::{now_ms, Store};
 const PORT_SETTINGS_KEY: &str = "network_ports";
 const PROXY_SETTINGS_KEY: &str = "outbound_proxy";
 const TAB_SETTINGS_KEY: &str = "cursor_tab";
-const DESKTOP_SETTINGS_KEY: &str = "desktop_lifecycle";
 const COMMIT_SETTINGS_KEY: &str = "commit_settings";
 const CURSOR_TAKEOVER_ENABLED_KEY: &str = "cursor_takeover_enabled";
 
@@ -52,27 +51,6 @@ pub enum TabMode {
 pub struct TabSettings {
     pub mode: TabMode,
     pub address: String,
-}
-
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
-pub struct DesktopSettings {
-    #[serde(default)]
-    pub silent_start: bool,
-    #[serde(default = "default_true")]
-    pub show_dock_icon: bool,
-}
-
-impl Default for DesktopSettings {
-    fn default() -> Self {
-        Self {
-            silent_start: false,
-            show_dock_icon: true,
-        }
-    }
-}
-
-fn default_true() -> bool {
-    true
 }
 
 impl TabSettings {
@@ -344,32 +322,6 @@ impl Store {
         let mut settings = self.port_settings().await?;
         settings.proxy_port = port;
         self.set_port_settings(settings).await
-    }
-
-    pub async fn desktop_settings(&self) -> Result<DesktopSettings> {
-        let value = sqlx::query_scalar::<_, String>(
-            "SELECT value_json FROM service_settings WHERE setting_key = ?",
-        )
-        .bind(DESKTOP_SETTINGS_KEY)
-        .fetch_optional(&self.pool)
-        .await?;
-        value
-            .map(|value| serde_json::from_str(&value).map_err(Into::into))
-            .unwrap_or_else(|| Ok(DesktopSettings::default()))
-    }
-
-    pub async fn set_desktop_settings(&self, settings: DesktopSettings) -> Result<()> {
-        let value_json = serde_json::to_string(&settings)?;
-        let _write = self.writes.lock().await;
-        sqlx::query(
-            "INSERT INTO service_settings(setting_key, value_json, updated_at_ms) VALUES (?, ?, ?) ON CONFLICT(setting_key) DO UPDATE SET value_json = excluded.value_json, updated_at_ms = excluded.updated_at_ms",
-        )
-        .bind(DESKTOP_SETTINGS_KEY)
-        .bind(value_json)
-        .bind(now_ms())
-        .execute(&self.pool)
-        .await?;
-        Ok(())
     }
 
     pub async fn commit_settings(&self) -> Result<CommitSettings> {

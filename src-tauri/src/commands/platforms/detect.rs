@@ -1,4 +1,4 @@
-use crate::commands::config::read_provider_store;
+use crate::commands::config::{read_provider_store, ProviderStore};
 
 use super::antigravity::read_antigravity_config_info;
 use super::claude::{claude_provider_matches_config, detect_claude_drift, read_claude_config_info};
@@ -88,9 +88,23 @@ pub(in crate::commands::platforms) const ALL_PLATFORMS: [Platform; 13] = [
 
 pub(in crate::commands::platforms) fn detect_platforms_sync() -> Result<Vec<PlatformInfo>, String> {
     let store = read_provider_store().unwrap_or_default();
-    let mut out = Vec::with_capacity(ALL_PLATFORMS.len());
+    let store_ref = &store;
+    // 13 平台并发探测（各自读盘/CLI 版本查询互不依赖），按 ALL_PLATFORMS 原序汇总
+    let out = std::thread::scope(|s| {
+        let handles: Vec<_> = ALL_PLATFORMS
+            .iter()
+            .map(|&plat| s.spawn(move || detect_one_platform(store_ref, plat)))
+            .collect();
+        handles
+            .into_iter()
+            .zip(ALL_PLATFORMS.iter())
+            .map(|(h, &plat)| h.join().unwrap_or_else(|_| detect_one_platform(store_ref, plat)))
+            .collect::<Vec<_>>()
+    });
+    Ok(out)
+}
 
-    for plat in ALL_PLATFORMS {
+fn detect_one_platform(store: &ProviderStore, plat: Platform) -> PlatformInfo {
         let config_path_buf = plat.config_path();
         let config_path = config_path_buf
             .as_ref()
@@ -409,7 +423,7 @@ pub(in crate::commands::platforms) fn detect_platforms_sync() -> Result<Vec<Plat
             (None, None)
         };
 
-        out.push(PlatformInfo {
+        PlatformInfo {
             id: plat.id().to_string(),
             display_name: plat.display_name().to_string(),
             vendor: plat.vendor().to_string(),
@@ -429,7 +443,5 @@ pub(in crate::commands::platforms) fn detect_platforms_sync() -> Result<Vec<Plat
             antigravity_config,
             drifted_fields,
             error,
-        });
-    }
-    Ok(out)
+        }
 }

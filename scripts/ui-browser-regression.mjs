@@ -528,7 +528,7 @@ async function main() {
       })()`);
       assert(modalCheck.active, 'Antigravity 增强弹窗未打开');
       assert(modalCheck.cardCount >= 5, `增强插件数量异常: ${modalCheck.cardCount}`);
-      assert(modalCheck.width <= 760 && modalCheck.width >= 560, `增强弹窗宽度不符合克制预期: ${modalCheck.width}px`);
+      assert(modalCheck.width <= 1040 && modalCheck.width >= 900, `增强弹窗宽度不符合大卡片布局预期: ${modalCheck.width}px`);
       assert(modalCheck.drawerHidden, '初始空日志时底部执行日志条应默认隐藏');
       assert(modalCheck.hostTagText.includes('2.37.0'), `标题栏宿主版本号缺失: ${modalCheck.hostTagText}`);
       assert(modalCheck.scrollOverflow <= 1, `增强弹窗列表横向溢出: ${modalCheck.scrollOverflow}px`);

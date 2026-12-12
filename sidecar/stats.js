@@ -6,7 +6,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { configDir } from './lib/config-dir.js';
+import { configDir, readByokConfigValues } from './lib/config-dir.js';
 import { cleanupExpiredLogs } from './lib/log-cleanup.js';
 import { costOf, estimateCost } from './pricing.js';
 
@@ -30,22 +30,11 @@ function visionLogPath() {
   return path.join(visionLogDir(), 'vision-' + todayKey() + '.jsonl');
 }
 
-function configPath() {
-  return path.join(configDir(), 'byok-config.json');
-}
-
 function readStatsRetentionDays() {
-  try {
-    const file = configPath();
-    if (!fs.existsSync(file)) return DEFAULT_STATS_RETENTION_DAYS;
-    const json = JSON.parse(fs.readFileSync(file, 'utf8'));
-    const raw = json && json.values ? json.values.STATS_RETENTION_DAYS : null;
-    const n = parseInt(raw, 10);
-    if (!Number.isFinite(n)) return DEFAULT_STATS_RETENTION_DAYS;
-    return Math.max(1, Math.min(3650, n));
-  } catch {
-    return DEFAULT_STATS_RETENTION_DAYS;
-  }
+  const values = readByokConfigValues();
+  const n = parseInt(values.STATS_RETENTION_DAYS, 10);
+  if (!Number.isFinite(n)) return DEFAULT_STATS_RETENTION_DAYS;
+  return Math.max(1, Math.min(3650, n));
 }
 
 function costEstimate() {
@@ -86,7 +75,6 @@ function dailySnapshot() {
     lastError: state.lastError,
     byModel: state.byModel,
     byModelUsage: state.byModelUsage,
-    estCostUsd: Number(costEstimate().totalUsd.toFixed(4)),
     recent: state.recent,
     retries: state.retries,
     lastRetries: state.lastRetries,
@@ -116,13 +104,34 @@ function persistedSnapshot() {
   };
 }
 
+let _persistInFlight = false;
+let _persistDirty = false;
+let _ensuredStatsDir = '';
+
 function persistNow() {
-  try {
-    fs.mkdirSync(configDir(), { recursive: true });
-    fs.writeFileSync(statsPath(), JSON.stringify(persistedSnapshot(), null, 2));
-  } catch (e) {
-    console.error(`[stats] failed to persist stats: ${e.message}`);
+  if (_persistInFlight) {
+    _persistDirty = true;
+    return;
   }
+  _persistInFlight = true;
+  const dir = configDir();
+  const target = statsPath();
+  const payload = JSON.stringify(persistedSnapshot());
+  const ensureDir = _ensuredStatsDir === dir
+    ? Promise.resolve()
+    : fs.promises.mkdir(dir, { recursive: true }).then(() => { _ensuredStatsDir = dir; });
+  ensureDir
+    .then(() => fs.promises.writeFile(target, payload, 'utf8'))
+    .catch((e) => {
+      console.error(`[stats] failed to persist stats: ${e.message}`);
+    })
+    .finally(() => {
+      _persistInFlight = false;
+      if (_persistDirty) {
+        _persistDirty = false;
+        persistNow();
+      }
+    });
 }
 
 function schedulePersist() {
@@ -547,7 +556,6 @@ export function snapshot() {
     lastError: state.lastError,
     byModel: state.byModel,
     byModelUsage: state.byModelUsage,
-    estCostUsd: Number(costEstimate().totalUsd.toFixed(4)),
     recent: state.recent,
     retries: state.retries,
     lastRetries: state.lastRetries,

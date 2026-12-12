@@ -41,10 +41,10 @@
 /* ─── 弹窗主骨架：克制宽度、内容驱动高度、按需出现日志抽屉 ─── */
 #antigravityEnhanceModal .antigravity-enhance-modal,
 #antigravityIdeEnhanceModal .antigravity-enhance-modal {
-  width: min(740px, calc(100vw - 48px));
-  max-width: 740px;
+  width: min(1000px, calc(100vw - 48px));
+  max-width: 1000px;
   height: auto;
-  max-height: min(90vh, 690px);
+  max-height: min(90vh, 720px);
   padding: 0;
   border-radius: var(--radius-xl, 14px);
   overflow: hidden;
@@ -54,8 +54,8 @@
 
 #antigravityEnhanceModal .antigravity-enhance-modal.is-single,
 #antigravityIdeEnhanceModal .antigravity-enhance-modal.is-single {
-  width: min(640px, calc(100vw - 48px));
-  max-width: 640px;
+  width: min(720px, calc(100vw - 48px));
+  max-width: 720px;
   height: auto;
 }
 
@@ -149,6 +149,12 @@
   font-weight: 600;
 }
 
+/* 按钮类自带 display:inline-flex，会压过 UA 的 [hidden]，这里显式收回 */
+#antigravityEnhanceModal .antigravity-enhance-head-btn[hidden],
+#antigravityIdeEnhanceModal .antigravity-enhance-head-btn[hidden] {
+  display: none;
+}
+
 .antigravity-enhance-head-log-btn.is-active {
   background: var(--bg-input);
   color: var(--text-primary);
@@ -227,9 +233,36 @@
 }
 
 .antigravity-enhance-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.antigravity-enhance-list.is-single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* ─── 批量更新入口在弹窗头部，列表只保留卡片与检查提示 ─── */
+.antigravity-enhance-list > .enhance-checking-bar,
+.antigravity-enhance-list > .enhance-loading-state,
+.antigravity-enhance-list > .enhance-error-state {
+  grid-column: 1 / -1;
+}
+
+.enhance-checking-bar {
   display: flex;
-  flex-direction: column;
-  gap: 8px;
+  align-items: center;
+  min-height: 20px;
+  padding: 0 2px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+@media (max-width: 980px) {
+  .antigravity-enhance-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .enhance-loading-state,
@@ -251,13 +284,12 @@
   background: rgba(212, 61, 61, 0.04);
 }
 
-/* ─── 插件水平行：左侧图标 + 中央说明 + 右侧克制操作 ─── */
+/* ─── 大卡片：图标 + 文案在上，操作条固定底部 ─── */
 .enhance-card {
   display: flex;
-  flex-direction: row;
-  align-items: flex-start;
-  gap: 14px;
-  padding: 11px 15px;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 15px 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg, 12px);
   background: var(--bg-card);
@@ -274,18 +306,24 @@
   border-color: rgba(212, 61, 61, 0.30);
 }
 
+.enhance-card-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+
 .enhance-card-main {
   flex: 1 1 auto;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
   min-width: 0;
 }
 
 .enhance-card-icon {
   width: 34px;
   height: 34px;
-  margin-top: 1px;
   flex: 0 0 auto;
   display: flex;
   align-items: center;
@@ -416,6 +454,8 @@
   background: var(--accent-warm-dim, rgba(217, 119, 6, 0.14));
 }
 
+/* ─── 批量更新汇总条与单项执行进度见 antigravity-enhance-ops.css ─── */
+
 /* ─── 分级冲突/共存提醒条：硬互斥醒目、软重叠克制不刺眼 ─── */
 .enhance-conflict-list {
   display: flex;
@@ -527,33 +567,28 @@
   word-break: break-word;
 }
 
-/* ─── 卡片右侧操作区：零分割线紧致对齐 ─── */
+/* ─── 卡片底部操作条：次要操作靠左，主操作靠右 ─── */
 .enhance-card-actions {
-  flex: 0 0 auto;
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: 6px;
-  padding-top: 2px;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
 }
 
-.enhance-card-actions-main {
+.enhance-card-actions-secondary,
+.enhance-card-actions-primary {
   display: flex;
   align-items: center;
   gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
 }
 
 .antigravity-enhance-modal .enhance-detail-link-btn {
-  border-color: transparent;
-  background: transparent;
-  color: var(--text-muted);
-  padding: 0 8px;
-}
-
-.antigravity-enhance-modal .enhance-detail-link-btn:hover {
-  background: var(--bg-hover);
-  color: var(--text-primary);
-  border-color: transparent;
+  padding: 0 12px;
 }
 
 .antigravity-enhance-modal .btn-primary,

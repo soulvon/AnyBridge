@@ -35,60 +35,81 @@ const CODEX_PROXY_ROUTES_PATH = () => path.join(configDir(), 'codex-proxy-routes
 const TTL_MS = 2000; // 兜底 TTL：2s 内不重新读盘（即便 mtime 变化）
 
 const cache = {
-  providers: { mtimeMs: 0, data: null, loadedAt: 0, dirty: true },
-  slots:     { mtimeMs: 0, data: null, loadedAt: 0, dirty: true },
-  modelMap:  { mtimeMs: 0, data: null, loadedAt: 0, dirty: true },
-  proxyRoutes: { mtimeMs: 0, data: null, loadedAt: 0, dirty: true },
-  codexProxyRoutes: { mtimeMs: 0, data: null, loadedAt: 0, dirty: true },
+  providers: { file: '', mtimeMs: 0, size: -1, data: null, loadedAt: 0, dirty: true },
+  slots:     { file: '', mtimeMs: 0, size: -1, data: null, loadedAt: 0, dirty: true },
+  modelMap:  { file: '', mtimeMs: 0, size: -1, data: null, loadedAt: 0, dirty: true },
+  proxyRoutes: { file: '', mtimeMs: 0, size: -1, data: null, loadedAt: 0, dirty: true },
+  codexProxyRoutes: { file: '', mtimeMs: 0, size: -1, data: null, loadedAt: 0, dirty: true },
 };
 
-function readJsonStatus(file) {
+function statFile(file) {
   try {
-    if (!fs.existsSync(file)) return { missing: true };
-    const stat = fs.statSync(file);
-    const raw = fs.readFileSync(file, 'utf8');
-    return { missing: false, stat, json: JSON.parse(raw) };
+    return { missing: false, stat: fs.statSync(file) };
   } catch (e) {
-    console.error(`[config-cache] failed to read ${file}: ${e.message}`);
+    if (e && e.code === 'ENOENT') return { missing: true };
+    console.error(`[config-cache] failed to stat ${file}: ${e.message}`);
     return { missing: false, error: e };
   }
 }
 
 function loadEntry(entry, file, transform, { clearAntigravityOnChange = false } = {}) {
   const now = Date.now();
-  if (!entry.dirty && (now - entry.loadedAt) < TTL_MS && entry.data !== null) return entry.data;
-  const r = readJsonStatus(file);
-  if (r.missing) {
-    const changed = entry.mtimeMs !== 0;
+  const sameFile = entry.file === file;
+  if (sameFile && !entry.dirty && (now - entry.loadedAt) < TTL_MS && entry.data !== null) return entry.data;
+  const s = statFile(file);
+  if (s.missing) {
+    const changed = entry.mtimeMs !== 0 || !sameFile;
+    entry.file = file;
     entry.mtimeMs = 0;
+    entry.size = -1;
     entry.loadedAt = now;
     entry.data = transform ? transform(null) : null;
     entry.dirty = false;
     if (changed && clearAntigravityOnChange) clearAntigravityCache();
     return entry.data;
   }
-  if (r.error) {
-    // 坏盘/半写入解析失败：若有上一次有效快照，保留不覆写，防止毒化缓存
+  if (s.error) {
     entry.loadedAt = now;
     entry.dirty = false;
-    if (entry.data !== null) return entry.data;
+    if (sameFile && entry.data !== null) return entry.data;
+    entry.file = file;
     entry.mtimeMs = 0;
+    entry.size = -1;
     entry.data = transform ? transform(null) : null;
     return entry.data;
   }
-  // mtime 命中 + 未标脏 → 跳过转换
-  if (!entry.dirty && entry.data !== null && r.stat.mtimeMs === entry.mtimeMs) {
+  // 先比对 mtime+size 再读盘：文件未变更时零 readFileSync、零 JSON.parse
+  if (sameFile && !entry.dirty && entry.data !== null && s.stat.mtimeMs === entry.mtimeMs && s.stat.size === entry.size) {
     entry.loadedAt = now;
     entry.dirty = false;
     return entry.data;
   }
-  const changed = entry.mtimeMs !== r.stat.mtimeMs || entry.dirty;
+  let parsed;
+  try {
+    parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (e) {
+    console.error(`[config-cache] failed to read ${file}: ${e.message}`);
+    // 坏盘/半写入解析失败：若有上一次有效快照，保留不覆写，防止毒化缓存
+    entry.loadedAt = now;
+    entry.dirty = false;
+    if (sameFile && entry.data !== null) return entry.data;
+    entry.file = file;
+    entry.mtimeMs = 0;
+    entry.size = -1;
+    entry.data = transform ? transform(null) : null;
+    return entry.data;
+  }
+  const changed = !sameFile || entry.mtimeMs !== s.stat.mtimeMs || entry.size !== s.stat.size || entry.dirty;
   // 配置真的被改过：旧的冷却记录可能已经不成立（比如换掉了坏掉的 key），
   // 否则用户改完配置还得干等冷却结束。
-  if (entry.mtimeMs !== 0 && r.stat.mtimeMs !== entry.mtimeMs) clearTargetCooldowns();
-  entry.mtimeMs = r.stat.mtimeMs;
+  if (sameFile && entry.mtimeMs !== 0 && (s.stat.mtimeMs !== entry.mtimeMs || s.stat.size !== entry.size)) {
+    clearTargetCooldowns();
+  }
+  entry.file = file;
+  entry.mtimeMs = s.stat.mtimeMs;
+  entry.size = s.stat.size;
   entry.loadedAt = now;
-  entry.data = transform ? transform(r.json) : r.json;
+  entry.data = transform ? transform(parsed) : parsed;
   entry.dirty = false;
   if (changed && clearAntigravityOnChange) clearAntigravityCache();
   return entry.data;
@@ -96,34 +117,42 @@ function loadEntry(entry, file, transform, { clearAntigravityOnChange = false } 
 
 function loadProxyRoutesEntry(entry, file, label = 'proxy routes') {
   const now = Date.now();
-  if (!entry.dirty && (now - entry.loadedAt) < TTL_MS && entry.data) return entry.data;
-  if (!fs.existsSync(file)) {
-    const removed = entry.mtimeMs !== 0 && entry.data?.fileExists;
+  const sameFile = entry.file === file;
+  if (sameFile && !entry.dirty && (now - entry.loadedAt) < TTL_MS && entry.data) return entry.data;
+  const s = statFile(file);
+  if (s.missing) {
+    const removed = sameFile && entry.mtimeMs !== 0 && entry.data?.fileExists;
     if (removed) {
       console.info(`[config-cache] ${label} reloaded: file removed`);
       clearAntigravityCache();
     }
+    entry.file = file;
     entry.mtimeMs = 0;
+    entry.size = -1;
     entry.loadedAt = now;
     entry.data = transformProxyRoutes(null);
     entry.dirty = false;
     return entry.data;
   }
   try {
-    const stat = fs.statSync(file);
-    if (!entry.dirty && entry.data && !entry.data.loadError && stat.mtimeMs === entry.mtimeMs) {
+    if (s.error) throw s.error;
+    const stat = s.stat;
+    if (sameFile && !entry.dirty && entry.data && !entry.data.loadError && stat.mtimeMs === entry.mtimeMs && stat.size === entry.size) {
       entry.loadedAt = now;
       entry.dirty = false;
       return entry.data;
     }
     const previousMtime = entry.mtimeMs;
+    const previousSize = entry.size;
     const wasDirty = entry.dirty;
     const raw = fs.readFileSync(file, 'utf8');
     entry.data = transformProxyRoutes(JSON.parse(raw));
+    entry.file = file;
     entry.mtimeMs = stat.mtimeMs;
+    entry.size = stat.size;
     entry.loadedAt = now;
     entry.dirty = false;
-    if (previousMtime !== stat.mtimeMs || wasDirty) {
+    if (!sameFile || previousMtime !== stat.mtimeMs || previousSize !== stat.size || wasDirty) {
       clearAntigravityCache();
       console.info(`[config-cache] ${label} reloaded`);
     }
@@ -133,7 +162,8 @@ function loadProxyRoutesEntry(entry, file, label = 'proxy routes') {
     entry.loadedAt = now;
     entry.dirty = false;
     // 保留上一次有效路由快照，不让瞬时半写入把整份路由表清零
-    if (entry.data && !entry.data.loadError) return entry.data;
+    if (sameFile && entry.data && !entry.data.loadError) return entry.data;
+    entry.file = file;
     entry.data = { fileExists: true, loadError: e.message || String(e), version: 1, defaultModelId: '', routes: [] };
     return entry.data;
   }

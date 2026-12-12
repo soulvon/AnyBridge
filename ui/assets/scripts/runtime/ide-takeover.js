@@ -602,11 +602,11 @@ async function restartGlobalProxyService() {
 globalThis._statusFailStreak = 0;
 globalThis._refreshStatusInFlight = false;
 async function refreshStatus() {
-  if (!invoke) return;
+  if (!invoke) return null;
   // 可见性守卫（借鉴 magpie）：窗口最小化/遮挡时不做状态轮询，
   // 避免后台空转；恢复可见时立即补一次刷新。
-  if (typeof document !== 'undefined' && document.hidden) return;
-  if (_refreshStatusInFlight) return;
+  if (typeof document !== 'undefined' && document.hidden) return null;
+  if (_refreshStatusInFlight) return null;
   _refreshStatusInFlight = true;
   try {
     const s = await invoke('get_proxy_status');
@@ -615,9 +615,11 @@ async function refreshStatus() {
     setStatusPill(running, s);
     _statusFailStreak = 0;
     refreshIdeProxyStatus().catch(() => {});
+    return s;
   } catch (e) {
     _statusFailStreak++;
     if (_statusFailStreak === 5) addLog('warn', '无法获取网关状态(已连续失败5次): ' + e);
+    return null;
   } finally {
     _refreshStatusInFlight = false;
   }

@@ -167,10 +167,9 @@ function buildOnce({ quiet = false } = {}) {
   return output;
 }
 
-function checkUpToDate() {
+export function checkUiBuildUpToDate() {
   if (!fs.existsSync(outFile)) {
-    console.error('ui/index.html missing');
-    process.exit(1);
+    return { ok: false, message: 'ui/index.html missing' };
   }
   const lines = expandFile(srcEntry);
   const shellText = readText(srcEntry);
@@ -178,10 +177,18 @@ function checkUpToDate() {
   const output = lines.join(nl) + nl;
   const existing = readText(outFile);
   if (normalizeForCompare(existing) !== normalizeForCompare(output)) {
-    console.error('UI build is stale: ui/index.html does not match ui-src. Run: npm run build:ui');
+    return { ok: false, message: 'UI build is stale: ui/index.html does not match ui-src. Run: npm run build:ui' };
+  }
+  return { ok: true, message: 'UI build check passed (ui/index.html is up to date).' };
+}
+
+function checkUpToDate() {
+  const res = checkUiBuildUpToDate();
+  if (!res.ok) {
+    console.error(res.message);
     process.exit(1);
   }
-  console.log('UI build check passed (ui/index.html is up to date).');
+  console.log(res.message);
 }
 
 function compareBaseline(output) {
@@ -252,4 +259,6 @@ function main() {
   }
 }
 
-main();
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main();
+}

@@ -22,10 +22,70 @@ export function appConfigDir(name) {
   return process.env.APPDATA ? path.join(process.env.APPDATA, name) : path.join(os.homedir(), 'AppData', 'Roaming', name);
 }
 
+let _cachedDefaultDir = null;
+let _cachedDefaultEnvKey = '';
+
 export function configDir() {
   if (process.env.BYOK_CONFIG_DIR) return process.env.BYOK_CONFIG_DIR;
+  const envKey = `${process.env.APPDATA || ''}|${process.env.XDG_CONFIG_HOME || ''}`;
+  if (_cachedDefaultDir && _cachedDefaultEnvKey === envKey) return _cachedDefaultDir;
   const next = appConfigDir(APP_CONFIG_DIR_NAME);
-  if (fs.existsSync(next)) return next;
-  const legacy = appConfigDir(LEGACY_CONFIG_DIR_NAME);
-  return fs.existsSync(legacy) ? legacy : next;
+  let resolved;
+  if (fs.existsSync(next)) {
+    resolved = next;
+  } else {
+    const legacy = appConfigDir(LEGACY_CONFIG_DIR_NAME);
+    resolved = fs.existsSync(legacy) ? legacy : next;
+  }
+  _cachedDefaultDir = resolved;
+  _cachedDefaultEnvKey = envKey;
+  return resolved;
+}
+
+const _byokConfigCache = {
+  file: '',
+  mtimeNs: -1n,
+  size: -1n,
+  values: {},
+};
+
+/**
+ * 权威读取 <configDir>/byok-config.json 的 values 对象（带纳秒级 mtime+size 缓存）。
+ * 改写文件零延迟感知，未变更时跳过 readFileSync + JSON.parse。
+ */
+export function readByokConfigValues({ warnLabel = '' } = {}) {
+  const file = path.join(configDir(), 'byok-config.json');
+  let stat;
+  try {
+    stat = fs.statSync(file, { bigint: true });
+  } catch (e) {
+    if (e && e.code === 'ENOENT') {
+      _byokConfigCache.file = file;
+      _byokConfigCache.mtimeNs = -1n;
+      _byokConfigCache.size = -1n;
+      _byokConfigCache.values = {};
+      return {};
+    }
+    if (warnLabel) console.warn(`[${warnLabel}] failed to stat config: ${e.message}`);
+    return {};
+  }
+  if (
+    _byokConfigCache.file === file
+    && _byokConfigCache.mtimeNs === stat.mtimeNs
+    && _byokConfigCache.size === stat.size
+  ) {
+    return _byokConfigCache.values;
+  }
+  try {
+    const json = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const values = json && json.values && typeof json.values === 'object' ? json.values : {};
+    _byokConfigCache.file = file;
+    _byokConfigCache.mtimeNs = stat.mtimeNs;
+    _byokConfigCache.size = stat.size;
+    _byokConfigCache.values = values;
+    return values;
+  } catch (e) {
+    if (warnLabel) console.warn(`[${warnLabel}] failed to read config: ${e.message}`);
+    return {};
+  }
 }

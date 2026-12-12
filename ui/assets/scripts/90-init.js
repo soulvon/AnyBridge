@@ -37,20 +37,12 @@ async function init() {
   }
   if (typeof syncIdeRestartPromptSetting === 'function') syncIdeRestartPromptSetting();
 
-  await loadAndFillConfig();
-
-  // 加载保存的 target_ide 配置；静态预览环境没有 Tauri invoke，保持默认值即可。
-  if (invoke) {
-    try {
-      const config = await invoke('load_config') || {};
-      if (config.target_ide) {
-        const select = document.getElementById('targetIde');
-        if (select) select.value = config.target_ide;
-        updateFlowIdeTarget(config.target_ide);
-      }
-    } catch (e) {
-      console.error('Failed to load target_ide:', e);
-    }
+  // 单次加载配置并复用，消除初始化阶段连续 3 次重复 load_config IPC
+  const config = (await loadAndFillConfig()) || {};
+  if (config.target_ide) {
+    const select = document.getElementById('targetIde');
+    if (select) select.value = config.target_ide;
+    updateFlowIdeTarget(config.target_ide);
   }
   // 同步初始化自定义选择器状态
   syncCustomSelector();
@@ -65,21 +57,17 @@ async function init() {
     renderEvalCheckPicker();
   }
 
-  if (typeof loadAgentRegistry === 'function') {
-    await loadAgentRegistry().catch(() => {});
-  }
-  await loadProviders();
-  if (typeof loadProxyRoutes === 'function') {
-    await loadProxyRoutes();
-  }
+  // 第一批：无相互依赖的核心元数据与配置并行拉取
+  await Promise.all([
+    typeof loadAgentRegistry === 'function' ? loadAgentRegistry().catch(() => {}) : Promise.resolve(),
+    loadProviders(),
+    typeof loadProxyRoutes === 'function' ? loadProxyRoutes() : Promise.resolve(),
+  ]);
   if (typeof renderModelMap === 'function') {
     await renderModelMap().catch(() => {});
   }
   if (typeof refreshPlatforms === 'function') {
-    // 首屏不阻塞（借鉴 magpie pending 模式）：平台检测要全扫 13 个平台
-    // （Claude Desktop 冷扫必 spawn PowerShell 1-3 秒），await 会拖住后面
-    // 所有初始化步骤。骨架占位防塌陷，检测完成后 refreshPlatforms 内部
-    // 统一渲染；失败在 refreshPlatforms 的 catch 里有兜底提示。
+    // 首屏不阻塞（借鉴 magpie pending 模式）：骨架占位防塌陷，检测完成后统一渲染。
     const grid = document.getElementById('platforms-grid');
     if (grid && !grid.childElementCount && typeof loadingHtml === 'function') {
       grid.innerHTML = `<div class="platforms-empty">${loadingHtml('正在检测平台…')}</div>`;
@@ -89,41 +77,58 @@ async function init() {
   if (typeof cursorRefreshConsole === 'function') {
     cursorRefreshConsole({ silent: true }).catch(() => {});
   }
-  await loadEvalReports();
-  await refreshStatus();
 
-  // 后端 setup 已按 AUTO_START_PROXY 启动网关；前端只同步状态，避免双启动误报。
-  if (invoke) {
-    try {
-      const cfg = await invoke('load_config') || {};
-      if (cfg.AUTO_START_PROXY !== 'false') {
-        await refreshStatus();
-        const s = await invoke('get_proxy_status');
-        if (s.running) addLog('ok', '网关已随应用启动');
-      }
-    } catch (e) {
-      addLog('warn', '读取网关自动启动状态失败: ' + e);
+  // 第二批：非首屏阻塞模块 + 状态 + 事件监听全并行初始化
+  const listenerTasks = [];
+  if (tauriEvent?.listen) {
+    listenerTasks.push(
+      tauriEvent.listen('proxy-log', (e) => {
+        const p = e.payload || {};
+        addLog(p.level || 'info', p.msg || '');
+      }),
+      tauriEvent.listen('proxy-stopped', () => {
+        setStatusPill(false);
+      }),
+      // 后端直接写 providers.json 后前端内存快照会过期；收到事件就重读，
+      // 避免「配置里已有、界面上却没有」的假没加好。
+      tauriEvent.listen('providers-changed', () => {
+        if (typeof loadProviders === 'function') {
+          loadProviders().catch((e) => addLog('warn', String(e)));
+        }
+      }),
+    );
+    if (typeof bindEvalProgressListener === 'function') {
+      listenerTasks.push(bindEvalProgressListener());
+    }
+    if (typeof bindSwitchProgressListener === 'function') {
+      listenerTasks.push(bindSwitchProgressListener());
     }
   }
 
-  // 加载自动更新设置并更新 UI 开关状态
-  await loadUpdateSettings();
-  // 显示当前版本号
-  await syncAppVersionDisplay();
-  if (typeof initExtensions === 'function') {
-    await initExtensions();
-  }
-  if (typeof initPluginSystem === 'function') {
-    await initPluginSystem();
+  const [proxyStatus] = await Promise.all([
+    refreshStatus(),
+    loadEvalReports(),
+    loadUpdateSettings(),
+    syncAppVersionDisplay(),
+    typeof initExtensions === 'function' ? initExtensions() : Promise.resolve(),
+    typeof initPluginSystem === 'function' ? initPluginSystem() : Promise.resolve(),
+    refreshStats(),
+    ...listenerTasks,
+  ]);
+
+  // 后端 setup 已按 AUTO_START_PROXY 启动网关；直接复用首轮 refreshStatus 结果，消除冗余 IPC
+  if (invoke && config.AUTO_START_PROXY !== 'false' && proxyStatus?.running) {
+    addLog('ok', '网关已随应用启动');
   }
 
   bindUpdateJumpModalHandlers();
-  // 检查是否刚进行了版本更新
-  const hasJumpModal = await checkVersionJump();
-  // 启动时自动检查更新（如果正在展示升级成功弹窗则延后，避免弹窗层级冲突）
-  if (!hasJumpModal) {
-    await autoCheckUpdate();
-  }
+  // 版本跳转与自动检查更新放后台非阻塞执行，不再卡住「AnyBridge 就绪」
+  Promise.resolve()
+    .then(async () => {
+      const hasJumpModal = await checkVersionJump();
+      if (!hasJumpModal) await autoCheckUpdate();
+    })
+    .catch(() => {});
   // 周期轮询更新检查（每 10 分钟 tick 一次）：应用长期运行也能及时收到更新弹窗。
   // 是否真正发起网络请求由后端 should_check_updates 的间隔抖动/失败退避调度决定，
   // 本地 tick 只是闹钟，不会对 GitHub 造成额外压力（借鉴 Cockpit-Tools 前端轮询模式）。
@@ -133,33 +138,8 @@ async function init() {
     }, 10 * 60 * 1000);
   }
 
-
-  if (tauriEvent?.listen) {
-    await tauriEvent.listen('proxy-log', (e) => {
-      const p = e.payload || {};
-      addLog(p.level || 'info', p.msg || '');
-    });
-    await tauriEvent.listen('proxy-stopped', () => {
-      setStatusPill(false);
-    });
-    // 后端直接写 providers.json 后前端内存快照会过期；收到事件就重读，
-    // 避免「配置里已有、界面上却没有」的假没加好。
-    await tauriEvent.listen('providers-changed', () => {
-      if (typeof loadProviders === 'function') {
-        loadProviders().catch((e) => addLog('warn', String(e)));
-      }
-    });
-    if (typeof bindEvalProgressListener === 'function') {
-      await bindEvalProgressListener();
-    }
-    if (typeof bindSwitchProgressListener === 'function') {
-      await bindSwitchProgressListener();
-    }
-  }
-
   setInterval(refreshStatus, 3000);
   setInterval(refreshStats, 3000);
-  await refreshStats();
   if (typeof loadStats === 'function') {
     loadStats({ silent: true }).catch(() => {});
   }

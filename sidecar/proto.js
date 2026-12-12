@@ -60,11 +60,6 @@ export function writeFixed64Field(fieldNum, buf8) {
   return Buffer.concat([fieldTag(fieldNum, 1), buf8]);
 }
 
-/** Wire type 5 — fixed 32-bit */
-export function writeFixed32Field(fieldNum, buf4) {
-  return Buffer.concat([fieldTag(fieldNum, 5), buf4]);
-}
-
 // ─── Field reader / parser ─────────────────────────────────
 
 /**

@@ -70,7 +70,6 @@ import {
   collapseSystemMessagesToHead,
 } from './responses-chat/to-chat.js';
 import {
-  aggregateChatSSEChunks,
   extractContentFromChatMessage,
   extractReasoningDelta,
   extractReasoningFromChatMessage,
@@ -327,6 +326,30 @@ export function createResponsesSSEFromChat(model, outputFormat = 'auto') {
     }
   }
 
+  function buildCompletedOutput() {
+    const output = [];
+    if (reasoningBuffer) {
+      output.push({
+        type: 'reasoning', id: reasoningId,
+        summary: [{ type: 'summary_text', text: reasoningBuffer }],
+        content: [{ type: 'reasoning_text', text: reasoningBuffer }],
+      });
+    }
+    output.push({
+      type: 'message', id: messageId, status: 'completed', role: 'assistant',
+      content: [{ type: 'output_text', text: textBuffer }],
+    });
+    for (const tc of toolCalls) {
+      if (!tc) continue;
+      output.push({
+        type: 'function_call',
+        id: `fc_${crypto.randomUUID().replace(/-/g, '').slice(0, 24)}`,
+        call_id: tc.id, name: tc.name, arguments: tc.arguments,
+      });
+    }
+    return output;
+  }
+
   return {
     /**
      * 处理一个 Chat SSE chunk，返回 Responses SSE 事件数组
@@ -527,32 +550,11 @@ export function createResponsesSSEFromChat(model, outputFormat = 'auto') {
       }
 
       // response.completed
-      const output = [];
-      if (reasoningBuffer) {
-        output.push({
-          type: 'reasoning', id: reasoningId,
-          summary: [{ type: 'summary_text', text: reasoningBuffer }],
-          content: [{ type: 'reasoning_text', text: reasoningBuffer }],
-        });
-      }
-      output.push({
-        type: 'message', id: messageId, status: 'completed', role: 'assistant',
-        content: [{ type: 'output_text', text: textBuffer }],
-      });
-      for (const tc of toolCalls) {
-        if (!tc) continue;
-        output.push({
-          type: 'function_call',
-          id: `fc_${crypto.randomUUID().replace(/-/g, '').slice(0, 24)}`,
-          call_id: tc.id, name: tc.name, arguments: tc.arguments,
-        });
-      }
-
       events.push({
         type: 'response.completed',
         response: {
           id: responseId, object: 'response', created_at: Math.floor(Date.now() / 1000),
-          status, model, output, output_text: textBuffer, usage: finalUsage,
+          status, model, output: buildCompletedOutput(), output_text: textBuffer, usage: finalUsage,
         },
       });
 
@@ -561,39 +563,11 @@ export function createResponsesSSEFromChat(model, outputFormat = 'auto') {
 
     getResponse() {
       const status = finishReason === 'length' ? 'incomplete' : 'completed';
-      const output = [];
-      if (reasoningBuffer) {
-        output.push({
-          type: 'reasoning', id: reasoningId,
-          summary: [{ type: 'summary_text', text: reasoningBuffer }],
-          content: [{ type: 'reasoning_text', text: reasoningBuffer }],
-        });
-      }
-      output.push({
-        type: 'message', id: messageId, status: 'completed', role: 'assistant',
-        content: [{ type: 'output_text', text: textBuffer }],
-      });
-      for (const tc of toolCalls) {
-        if (!tc) continue;
-        output.push({
-          type: 'function_call',
-          id: `fc_${crypto.randomUUID().replace(/-/g, '').slice(0, 24)}`,
-          call_id: tc.id, name: tc.name, arguments: tc.arguments,
-        });
-      }
       return {
         id: responseId, object: 'response', created_at: Math.floor(Date.now() / 1000),
-        status, model, output, output_text: textBuffer,
+        status, model, output: buildCompletedOutput(), output_text: textBuffer,
         usage: chatUsageToResponsesUsage(usage),
       };
     },
   };
-}
-
-/**
- * 将完整 SSE 文本聚合为单个 Chat Completion 对象（兜底）
- */
-export function chatSSEToResponseValue(text, model) {
-  const chunks = parseChatSSELines(text);
-  return chatCompletionToResponse(aggregateChatSSEChunks(chunks, model), model);
 }

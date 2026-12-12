@@ -1356,6 +1356,24 @@
       "severity": "high"
     },
     {
+      "id": "ag-enhance-badge-html-escaped-and-op-feedback",
+      "title": "增强插件状态徽标须传文本+色调而非 HTML，安装执行态必须回卡（阶段进度/失败原因/重试）",
+      "symptom": "① buildEnhanceStatusBadge 直接返回 antigravityEnhanceBadge() 生成的 <span> 字符串，而 antigravityEnhanceCard 内部对 badge 还会再转义一次，界面把 <span class=\"enhance-badge\">未安装</span> 当字面量显示（截图回归才暴露）；② 原安装/更新只靠底部日志与一次性弹窗反馈，长下载无阶段进度、失败后卡片无重试入口，且执行期间冻结弹窗内全部按钮（连详情都点不了）",
+      "lesson": "① 状态徽标统一返回 {text, tone}，转义与 <span> 渲染只由卡片完成，禁止把 HTML 片段传给会转义的字段；② 安装/更新/卸载走 antigravity_enhance_ops.js 的单项执行态：后端 enhance-progress 事件驱动卡片内阶段进度条与百分比，失败原因留在卡片并可重试，存在可更新项时提供「全部更新」串行执行，安装后用状态复核判据确认真的生效；③ 「更新」的判据是 GitHub 程序本体版本落后于上游（与是否已装进客户端无关），因此 hasUpdate 时必须给「更新到 vX」，不能因为未安装就退化成「一键安装」；④ 打开面板静默并行探测全部条目，避免「有新版却要手动点检查才出现更新按钮」",
+      "check": {
+        "type": "source_contains",
+        "file": "ui/assets/scripts/platforms/antigravity_enhance_catalog.js",
+        "must_contain": "function buildEnhanceStatusBadge"
+      },
+      "check_not": {
+        "type": "source_not_regex",
+        "file": "ui/assets/scripts/platforms/antigravity_enhance_catalog.js",
+        "must_not_match": "return antigravityEnhanceBadge\\("
+      },
+      "regression_test": "scripts/antigravity-settings-and-enhance.test.mjs::antigravity_enhance 双端独立弹窗、原项目命名、四卡分级冲突提醒与并发防覆盖",
+      "severity": "medium"
+    },
+    {
       "id": "ui-esm-cross-module-scope-and-async-action-swallow",
       "title": "UI ES 模块拆分漏挂 globalThis/漏 import 致按钮点不了，且 05-actions.js 吞掉 async handler 异常",
       "symptom": "重构拆分 52-proxy-routes.js 为子模块后，store-and-lookup.js 里的 ensureProxyRoutesLoaded 未挂 globalThis；点击网关路由页「+ 添加模型」或「编辑模型」时 openProxyRouteEditor 立即抛 ReferenceError，而 05-actions.js 仅做同步 try/catch 未接 Promise.catch，导致按钮点击彻底静默无反应。同期 AST 扫描全库还检出另 5 处同类跨模块引用断裂（getRouteLabel/pickBestModelForRole/THINKING_EFFORT_OPTIONS/renderClaudeDesktopSourceList/makePluginBtn）与 1 处死函数幽灵调用",

@@ -1,6 +1,7 @@
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
 import path from 'node:path';
+import { checkUiBuildUpToDate } from './build-ui.mjs';
+import { checkJsSyntax } from './lib/js-syntax-check.mjs';
 import { auditUiModuleScopes, formatUiScopeAuditFailure } from './lib/ui-module-scope-guard.mjs';
 
 const i18nFiles = [
@@ -53,6 +54,7 @@ const platformModuleImportOrder = [
   'platforms/antigravity_enhance_render.js',
   'platforms/antigravity_enhance_detail.js',
   'platforms/antigravity_enhance.js',
+  'platforms/antigravity_enhance_ops.js',
   'platforms/antigravity_models.js',
   'platforms/antigravity_modals.js',
   'platforms/antigravity_add.js',
@@ -174,12 +176,9 @@ if (!existsSync('ui-src/index.html')) {
   fail('ui-src/index.html missing — HTML source of truth is ui-src/');
 }
 
-const buildCheck = spawnSync(process.execPath, ['scripts/build-ui.mjs', '--check'], {
-  encoding: 'utf8',
-});
-if (buildCheck.status !== 0) {
-  const msg = (buildCheck.stderr || buildCheck.stdout || '').trim();
-  fail(msg || 'ui build is stale (run npm run build:ui)');
+const buildCheck = checkUiBuildUpToDate();
+if (!buildCheck.ok) {
+  fail(buildCheck.message || 'ui build is stale (run npm run build:ui)');
 }
 
 const indexHtml = readFileSync('ui/index.html', 'utf8');
@@ -245,10 +244,14 @@ function walkScripts(dir) {
 }
 walkScripts('ui/assets/scripts');
 
+const i18nSet = new Set(i18nFiles);
 for (const file of [...i18nFiles, ...allScriptFiles]) {
   if (!existsSync(file)) fail(`missing script file ${file}`);
-  const result = spawnSync(process.execPath, ['--check', file], { stdio: 'inherit' });
-  if (result.status !== 0) fail(`syntax error in ${file}`);
+  try {
+    checkJsSyntax(file, { sourceType: i18nSet.has(file) ? 'script' : 'module' });
+  } catch (err) {
+    fail(`syntax error in ${file}: ${err.message || err}`);
+  }
 }
 
 // 静态检查各模块 mirrorFns 镜像挂载的函数或变量是否在当前模块中真实声明，杜绝 ReferenceError 导致整个应用运行时崩溃

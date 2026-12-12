@@ -45,6 +45,25 @@ pub(crate) fn deepseek_harness_home() -> Option<PathBuf> {
 }
 
 
+/// 供应商显示名：vendor 优先，缺失或占位值时回落 name，最终兜底 "AnyBridge"。
+pub(in crate::commands::platforms) fn entry_vendor_name(entry: &Value) -> String {
+    entry
+        .get("vendor")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && *s != "user" && *s != "custom")
+        .or_else(|| {
+            entry
+                .get("name")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty() && *s != "user" && *s != "custom")
+        })
+        .unwrap_or("AnyBridge")
+        .to_string()
+}
+
+
 /// 顶层键行：无缩进、非注释、非列表项，形如 `key:` 或 `key: value`。
 pub(in crate::commands::platforms) fn yaml_is_top_level_key(line: &str) -> bool {
     if line.starts_with(' ') || line.starts_with('\t') {

@@ -134,11 +134,6 @@ export function getCanonicalDevinUid(modelUid) {
 }
 
 /**
- * 兼容旧导出名
- */
-export const getPreferredDevinModelUid = getCanonicalDevinUid;
-
-/**
  * 获取某个 modelUid 的所有可能别名组（用于请求路由阶段的 getSlot 容错查找）
  * @param {string} modelUid 
  * @returns {string[]}

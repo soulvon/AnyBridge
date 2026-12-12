@@ -18,6 +18,7 @@ use crate::commands::plugin_asset::extract_zip_filtered;
 use super::cdp_themes::ensure_node_version_at_least;
 use super::{
     cached_latest_version, replace_dir_atomically, set_cached_latest_version, EnhanceItemStatus,
+    EnhanceProgressEmitter,
 };
 
 pub const USAGE_MONITOR_ID: &str = "antigravity-usage-monitor";
@@ -300,27 +301,30 @@ pub(crate) fn build_native_plugin_status(
 async fn download_native_plugin_archive(
     spec: &NativePluginSpec,
     tag: &str,
+    progress: &EnhanceProgressEmitter,
 ) -> Result<PathBuf, String> {
-    let noop_progress = |_: &str, _: u8| {};
     let asset_url = format!(
         "https://github.com/{}/releases/download/{}/{}",
         spec.repo, tag, spec.release_asset
     );
     let asset_name = format!("anybridge_{}_{}.zip", spec.id, tag);
-    if let Ok(path) = download_asset_with(&asset_url, &asset_name, &noop_progress, 10, 85).await {
+    let on_progress = |msg: &str, pct: u8| progress.report("download", msg, pct);
+    if let Ok(path) = download_asset_with(&asset_url, &asset_name, &on_progress, 10, 85).await {
         return Ok(path);
     }
+    progress.report("download", "发布包不可用，改从源码包下载…", 12);
     let fallback_url = format!(
         "https://github.com/{}/archive/refs/tags/{}.zip",
         spec.repo, tag
     );
     let fallback_name = format!("anybridge_{}_{}_src.zip", spec.id, tag);
-    download_asset_with(&fallback_url, &fallback_name, &noop_progress, 10, 85).await
+    download_asset_with(&fallback_url, &fallback_name, &on_progress, 10, 85).await
 }
 
 pub(crate) async fn install_native_plugin(
     spec: &'static NativePluginSpec,
     force_update: bool,
+    progress: &EnhanceProgressEmitter,
 ) -> Result<String, String> {
     ensure_node_version_at_least(spec.min_node)?;
 
@@ -335,17 +339,20 @@ pub(crate) async fn install_native_plugin(
     let need_download = force_update || current_ver.is_none() || cached_newer;
 
     let downloaded = if need_download {
+        progress.report("resolve", "正在获取上游最新版本…", 6);
         let tag = latest_release_tag(spec.repo).await?;
         let clean_tag = tag.trim().to_string();
         if clean_tag.is_empty() {
             return Err(format!("未能获取 {} 的最新版本号", spec.id));
         }
-        let archive_path = download_native_plugin_archive(spec, &clean_tag).await?;
+        let archive_path = download_native_plugin_archive(spec, &clean_tag, progress).await?;
         Some((archive_path, clean_tag))
     } else {
+        progress.report("deploy", "本地安装器已是最新，直接部署…", 40);
         None
     };
 
+    let blocking_progress = progress.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = crate::commands::inject_lock();
         if super::hub_asar_path().is_none() {
@@ -357,6 +364,7 @@ pub(crate) async fn install_native_plugin(
 
         let mut logs: Vec<String> = Vec::new();
         if let Some((archive_path, clean_tag)) = downloaded {
+            blocking_progress.report("extract", "正在解压并校验插件包…", 88);
             // 暂存目录放在 cfg_dir 下（plugins/ 之外），避免解压中途触发 Antigravity 热监听锁定子目录
             let staging = cfg_dir.join(format!(
                 ".{}-staging-{}",
@@ -410,6 +418,7 @@ pub(crate) async fn install_native_plugin(
             ));
         }
 
+        blocking_progress.report("register", "正在写入插件启用配置…", 94);
         set_plugin_registration_in_config(
             &plugin_config_file_under(&cfg_dir),
             spec.plugin_dir_name,
@@ -419,6 +428,7 @@ pub(crate) async fn install_native_plugin(
             "已在 Antigravity 插件配置中启用 {}（重启客户端后自动生效）。",
             spec.plugin_dir_name
         ));
+        blocking_progress.report("done", "安装完成", 100);
         Ok(logs.join("\n"))
     })
     .await

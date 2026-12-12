@@ -13,7 +13,7 @@ pub(super) fn redact(msg: String, secret: &str) -> String {
     }
 }
 
-pub(super) fn clean_api_path(path: Option<&str>) -> String {
+pub(crate) fn clean_api_path(path: Option<&str>) -> String {
     let raw = path.unwrap_or_default().trim();
     if raw.is_empty() || raw == "/" {
         return String::new();
@@ -21,7 +21,7 @@ pub(super) fn clean_api_path(path: Option<&str>) -> String {
     format!("/{}", raw.trim_start_matches('/').trim_end_matches('/'))
 }
 
-pub(super) fn is_official_dashscope_host(host: &str) -> bool {
+pub(crate) fn is_official_dashscope_host(host: &str) -> bool {
     let hostname = reqwest::Url::parse(host)
         .ok()
         .and_then(|url| url.host_str().map(|h| h.to_ascii_lowercase()))
@@ -43,7 +43,7 @@ pub(super) fn is_official_dashscope_host(host: &str) -> bool {
     )
 }
 
-pub(super) fn normalize_openai_api_path(host: &str, path: Option<&str>) -> String {
+pub(crate) fn normalize_openai_api_path(host: &str, path: Option<&str>) -> String {
     let path = clean_api_path(path);
     let lower = path.to_ascii_lowercase();
 
@@ -91,7 +91,7 @@ pub(super) fn normalize_openai_api_path(host: &str, path: Option<&str>) -> Strin
     path
 }
 
-pub(super) fn normalize_anthropic_api_path(path: Option<&str>) -> String {
+pub(crate) fn normalize_anthropic_api_path(path: Option<&str>) -> String {
     let path = clean_api_path(path);
     let lower = path.to_ascii_lowercase();
     if path.is_empty() {

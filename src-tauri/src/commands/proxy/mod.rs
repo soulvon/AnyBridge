@@ -198,14 +198,6 @@ pub struct RestoreReport {
     pub cursor_auth: String,
 }
 
-impl RestoreReport {
-    pub(super) fn has_warning(&self) -> bool {
-        !self.ide_config.starts_with("ok")
-            || !self.workbench_inject.starts_with("ok")
-            || !self.cursor_auth.starts_with("ok")
-    }
-}
-
 /// 串行还原 IDE 配置与 workbench 注入（幂等）。
 /// 返回还原报告，调用方可据此向用户发出警告。
 pub(super) fn restore_all(state: &ProxyState, target: &str) -> RestoreReport {
@@ -589,6 +581,7 @@ pub(super) enum RepairScope {
     /// 只读体检，不修改任何文件或系统状态
     ReadOnly,
     /// 可修复 IDE 侧配置，但不触碰证书包与系统信任
+    #[cfg_attr(not(test), allow(dead_code))]
     IdeConfig,
     /// 用户显式发起的体检：允许重写证书包并尝试用户级信任安装
     Certificate,

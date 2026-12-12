@@ -14,6 +14,7 @@ use super::hermes::{hermes_entries_from_provider, write_hermes_managed_models};
 
 // ─── 平台抽象 ──────────────────────────────────────────────────
 
+#[derive(Clone, Copy)]
 pub(crate) enum Platform {
     Antigravity,
     AntigravityIde,

@@ -20,7 +20,6 @@ import { listenWithReclaim } from './port-utils.js';
 import { handleGetChatMessage, shouldIntercept } from './handlers/chat.js';
 import { createTracker } from './request-tracker.js';
 import { handleLocalProxyRequest, isLocalProxyRequest } from './local-proxy.js';
-import { handleCursorRequest } from './cursor-proxy.js';
 import { injectWithRetry, listTargets, isAlreadyInjected, readInjectableModels } from './lib/codex-desktop-cdp.js';
 import { parseFields, writeStringField, writeBytesField, writeVarintField } from './proto.js';
 import { tryGunzip, unaryHeaders, wrapUnary } from './connect.js';
@@ -102,9 +101,6 @@ const REAL_UNLEASH_HOST = 'unleash.codeium.com';
 const MITM_HOSTS = new Set([
   REAL_API_HOST,
   'server.codeium.com',
-  'api2.cursor.sh',
-  'authentication.cursor.sh',
-  'prod.authentication.cursor.sh',
 ]);
 
 // ─── MITM certs for server.codeium.com (optional — not needed behind nginx) ──
@@ -315,14 +311,6 @@ function handleRequest(req, res) {
       return;
     }
 
-    if (handleCursorRequest(req, res, body, {
-      id,
-      source: 'http',
-      log: (line) => console.log(`[${now()}] #${id} ${line}`),
-    })) {
-      return;
-    }
-
     // 仅浏览器网页导航 (GET + Accept: text/html) 才做 302 跳转。
     // gRPC/Connect 调用是 POST + proto/connect，绝不满足，必须透传到 Codeium——
     // 否则刷新额度 / 切换账号等请求会被 302 误伤而失败。
@@ -429,7 +417,6 @@ const mitmServer = createMitmInternalServer({
   mitmUpstreamHost,
   MITM_ENABLED,
   MITM_CERT_FINGERPRINT,
-  handleCursorRequest,
   BLOCKED_TELEMETRY_METHODS,
   rpcAuditLog,
   buildPreflightOkResponse,

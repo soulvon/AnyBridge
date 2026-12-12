@@ -1,0 +1,89 @@
+/* ═══════ Antigravity 增强插件：单项执行进度/失败态 ═══════ */
+
+/* ─── 单项安装/更新进度：阶段文案 + 百分比 ─── */
+.enhance-op-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 10px;
+  border-radius: var(--radius-md, 8px);
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+}
+
+.enhance-op-progress-track {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.enhance-op-progress-fill {
+  height: 100%;
+  width: 0;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 0.25s ease;
+}
+
+.enhance-op-progress-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+.enhance-op-progress-stage {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.enhance-op-progress-pct {
+  flex: 0 0 auto;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+/* ─── 失败留在卡片上：原因 + 重试 + 查看日志 ─── */
+.enhance-op-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 9px;
+  border-radius: var(--radius-md, 8px);
+  border: 1px solid rgba(212, 61, 61, 0.24);
+  background: var(--danger-dim, rgba(212, 61, 61, 0.08));
+}
+
+.enhance-op-error-text {
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+
+.enhance-op-error-actions {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.antigravity-enhance-modal .enhance-op-error .btn-ghost {
+  height: 28px;
+  min-height: 28px;
+  padding: 0 10px;
+}

@@ -6,7 +6,6 @@ import { Readable } from 'node:stream';
 import { createSSEParser, parseSSEStream, parseSSEText } from './sse-parser.js';
 import { parseSSEChunk } from '../handlers/anthropic-stream.js';
 import { parseOpenAISSEChunk } from '../handlers/openai-stream.js';
-import { parseUpstreamSSE } from './cursor/common.js';
 
 test('createSSEParser: 正确拼接多行 data:、支持 data:{...} 无空格、支持无 event: 默认事件并 flush 尾帧', () => {
   const parser = createSSEParser({ parseJson: false });
@@ -73,21 +72,4 @@ test('anthropic/openai 流解析器兼容无空格与默认事件', () => {
   assert.equal(oai.length, 2);
   assert.equal(oai[0].data.delta, 'yo');
   assert.equal(oai[1].done, true);
-});
-
-test('Cursor parseUpstreamSSE 多字节 UTF-8 分片不乱码并严格校验流尾非 SSE 数据', async () => {
-  const msg = 'data:{"text":"中文测试🎉"}\ndata:[DONE]\n';
-  const buf = Buffer.from(msg, 'utf8');
-  const split = Buffer.from('data:{"text":"中文测试', 'utf8').length + 1;
-  const items = [];
-  for await (const item of parseUpstreamSSE(Readable.from([buf.subarray(0, split), buf.subarray(split)]))) {
-    items.push(item);
-  }
-  assert.deepEqual(items, [{ text: '中文测试🎉' }]);
-
-  await assert.rejects(async () => {
-    for await (const _ of parseUpstreamSSE(Readable.from(['<html>bad gateway</html>']))) {
-      // consume
-    }
-  }, /non-SSE trailing data/);
 });

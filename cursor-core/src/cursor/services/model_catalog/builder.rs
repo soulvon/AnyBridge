@@ -1,7 +1,6 @@
 use crate::{
     cursor::protocol::proto::agent::v1 as agent,
     model::{format_token_count, parse_token_count, ModelConfig},
-    plugin::PluginModelDescriptor,
 };
 
 use super::proto::{
@@ -95,16 +94,6 @@ pub(super) fn available_model(model: &ModelConfig) -> AvailableModel {
             _ => Vec::new(),
         },
     }
-}
-
-/// 徽章回退标签:base_url 的主机名。入库时已校验为带主机的 HTTP(S) URL,
-/// 解析失败仅是理论分支,此时原样返回 base_url。
-#[allow(dead_code)]
-fn provider_host(base_url: &str) -> String {
-    reqwest::Url::parse(base_url.trim())
-        .ok()
-        .and_then(|url| url.host_str().map(str::to_lowercase))
-        .unwrap_or_else(|| base_url.trim().into())
 }
 
 fn model_parameters(
@@ -286,69 +275,11 @@ fn model_tooltip(model: &ModelConfig) -> TooltipData {
     }
 }
 
-pub(super) fn available_plugin_model(model: &PluginModelDescriptor) -> AvailableModel {
-    let tooltip = TooltipData {
-        markdown_content: model.description.clone(),
-    };
-    // Effort 与上下文档位由宿主统一提供,与内置模型一致;插件不再声明这两项。
-    let contexts = context_options(None);
-    let variants = model_variants(&model.id, &model.display_name, &tooltip, &contexts, true);
-    let legacy_slugs = variants
-        .iter()
-        .filter_map(|variant| variant.legacy_slug.clone())
-        .collect();
-    AvailableModel {
-        name: model.id.clone(),
-        default_on: true,
-        supports_agent: Some(true),
-        degradation_status: Some(0),
-        tooltip_data: Some(tooltip.clone()),
-        supports_thinking: Some(true),
-        supports_images: Some(model.images),
-        supports_max_mode: Some(false),
-        client_display_name: Some(model.display_name.clone()),
-        server_model_name: Some(model.id.clone()),
-        supports_non_max_mode: Some(true),
-        tooltip_data_for_max_mode: Some(tooltip.clone()),
-        is_recommended_for_background_composer: Some(false),
-        supports_plan_mode: Some(true),
-        inputbox_short_model_name: Some(model.display_name.clone()),
-        supports_sandboxing: Some(true),
-        supports_cmd_k: Some(false),
-        parameter_definitions: model_parameters(&contexts, true),
-        variants,
-        legacy_slugs,
-        named_model_section_index: Some(1),
-        vendor_name: Some(model.provider_type.clone()),
-        vendor: Some(AvailableModelVendor {
-            id: 6,
-            display_name: model.provider_type.clone(),
-        }),
-        model_picker_badges: vec![ModelPickerBadge {
-            label: model.plugin_name.clone(),
-            variant: 1,
-            dismiss_on_selection: false,
-        }],
-    }
-}
-
 fn cli_local_model_credentials() -> agent::model_details::Credentials {
     agent::model_details::Credentials::ApiKeyCredentials(agent::ApiKeyCredentials {
         api_key: CLI_LOCAL_MODEL_API_KEY.into(),
         base_url: None,
     })
-}
-
-pub(super) fn usable_plugin_model(model: &PluginModelDescriptor) -> agent::ModelDetails {
-    agent::ModelDetails {
-        model_id: model.id.clone(),
-        display_model_id: model.id.clone(),
-        display_name: model.display_name.clone(),
-        display_name_short: model.display_name.clone(),
-        thinking_details: Some(agent::ThinkingDetails::default()),
-        credentials: Some(cli_local_model_credentials()),
-        ..Default::default()
-    }
 }
 
 pub(super) fn usable_model(model: &ModelConfig) -> agent::ModelDetails {

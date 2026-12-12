@@ -126,7 +126,7 @@ fn workbench_ready_check_uses_text_content_not_inner_text() {
     // 按 HTML 规范隐藏元素的 innerText 恒返回 ""（长度 0），导致 _abWaitReady 死等 6 秒超时！
     for (name, script) in [
         ("windsurf", BASELINE_SCRIPT.to_string()),
-        ("devin", DEVIN_BASELINE_SCRIPT.to_string()),
+        ("devin", devin_baseline_script().to_string()),
         ("antigravity-ide", hans_script("antigravity-ide")),
     ] {
         assert!(

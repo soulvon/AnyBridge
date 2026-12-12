@@ -99,12 +99,6 @@ pub(crate) fn antigravity_ide_config_dir() -> Option<PathBuf> {
 }
 
 
-#[allow(dead_code)]
-pub(in crate::commands::platforms) fn antigravity_config_dir() -> Option<PathBuf> {
-    antigravity_hub_config_dir().or_else(antigravity_ide_config_dir)
-}
-
-
 /// 纯函数：端点 URL 是否由 AnyBridge 接管。
 /// keeper / 状态查询共用，避免并行测试之间通过配置文件互相干扰。
 pub(in crate::commands::platforms) fn is_anybridge_managed_endpoint(url: Option<&str>) -> bool {

@@ -265,8 +265,8 @@ function antigravityEnhanceBadge(text, tone) {
 
 function antigravityEnhanceCard(opts, { expanded = false, etFn } = {}) {
   const {
-    id, icon = 'extension', tone = 'muted', title, badge = '', versionText = '', updatePill = '', desc = '',
-    introItems = [], scopeNote = '', conflictHtml = '', detail = '', repo = '', actions = ''
+    id, icon = 'extension', tone = 'muted', badgeTone = '', title, badge = '', versionText = '', updatePill = '', desc = '',
+    introItems = [], scopeNote = '', conflictHtml = '', opHtml = '', detail = '', repo = '', actions = '', secondaryActions = ''
   } = opts || {};
   const titleHtml = repo
     ? `<button type="button" class="enhance-card-title-btn" data-action="openAntigravityEnhanceDetail" data-arg="${enhanceEscape(id)}" data-pass-this title="${enhanceEscape(etFn('agEnhance.viewDetailTitle'))}">${enhanceEscape(title)}</button>`
@@ -281,27 +281,86 @@ function antigravityEnhanceCard(opts, { expanded = false, etFn } = {}) {
     : '';
 
   return `
-    <article class="enhance-card${detail ? ' has-issue' : ''}">
-      <div class="enhance-card-icon tone-${tone}">${antigravityEnhanceIcon(icon, 18)}</div>
-      <div class="enhance-card-main">
-        <div class="enhance-card-title-row">
-          ${titleHtml}
-          ${versionText ? `<span class="enhance-card-ver">${enhanceEscape(versionText)}</span>` : ''}
-          ${updatePill ? `<span class="enhance-update-pill">${enhanceEscape(updatePill)}</span>` : ''}
-          ${badge ? antigravityEnhanceBadge(badge, tone) : ''}
+    <article class="enhance-card${detail ? ' has-issue' : ''}" data-enhance-item="${enhanceEscape(id)}">
+      <div class="enhance-card-head">
+        <div class="enhance-card-icon tone-${tone}">${antigravityEnhanceIcon(icon, 18)}</div>
+        <div class="enhance-card-main">
+          <div class="enhance-card-title-row">
+            ${titleHtml}
+            ${versionText ? `<span class="enhance-card-ver">${enhanceEscape(versionText)}</span>` : ''}
+            ${updatePill ? `<span class="enhance-update-pill">${enhanceEscape(updatePill)}</span>` : ''}
+            ${badge ? antigravityEnhanceBadge(badge, badgeTone || tone) : ''}
+          </div>
+          <p class="enhance-card-desc">${enhanceEscape(desc)}</p>
+          ${scopeNote ? `<div class="enhance-inline-note">${enhanceEscape(scopeNote)}</div>` : ''}
+          ${opHtml}
+          ${conflictHtml}
+          ${introHtml}
+          ${detail ? `<div class="enhance-card-detail">${enhanceEscape(detail)}</div>` : ''}
         </div>
-        <p class="enhance-card-desc">${enhanceEscape(desc)}</p>
-        ${scopeNote ? `<div class="enhance-inline-note">${enhanceEscape(scopeNote)}</div>` : ''}
-        ${conflictHtml}
-        ${introHtml}
-        ${detail ? `<div class="enhance-card-detail">${enhanceEscape(detail)}</div>` : ''}
       </div>
       <div class="enhance-card-actions">
-        ${detailBtn}
-        <div class="enhance-card-actions-main">${actions}</div>
+        <div class="enhance-card-actions-secondary">${detailBtn}${secondaryActions}</div>
+        <div class="enhance-card-actions-primary">${actions}</div>
       </div>
     </article>`;
 }
+
+/** 卡片状态徽标：同一时刻只表达一个最需要用户知道的状态。 */
+function buildEnhanceStatusBadge(item, op, etFn) {
+  if (op?.status === 'running') {
+    return { text: etFn(op.action === 'uninstall' ? 'agEnhance.uninstalling' : 'agEnhance.installing'), tone: 'warn' };
+  }
+  if (op?.status === 'failed') return { text: etFn('agEnhance.opFailedBadge'), tone: 'bad' };
+  if (item?.compatible === false) return { text: etFn('agEnhance.unavailable'), tone: 'bad' };
+  // 有新版优先于安装态：用户点「更新」关心的是 GitHub 程序本体有没有新版
+  if (item?.hasUpdate && item?.latestVersion) return { text: etFn('agEnhance.hasUpdateBadge'), tone: 'warn' };
+  if (item?.installed) return { text: etFn('agEnhance.installed'), tone: 'ok' };
+  return { text: etFn('agEnhance.notInstalled'), tone: '' };
+}
+
+/** 安装/更新中的阶段进度条（阶段文案 + 百分比，数据来自后端 enhance-progress 事件）。 */
+function buildEnhanceOpProgressHtml(op, etFn) {
+  if (op?.status !== 'running') return '';
+  const pct = Math.max(0, Math.min(100, Number(op.percent) || 0));
+  const stage = op.message || etFn('agEnhance.stagePreparing');
+  return `<div class="enhance-op-progress" role="status" aria-live="polite">
+      <div class="enhance-op-progress-track"><div class="enhance-op-progress-fill" style="width:${pct}%"></div></div>
+      <div class="enhance-op-progress-meta">
+        <span class="enhance-op-progress-stage">${enhanceEscape(stage)}</span>
+        <strong class="enhance-op-progress-pct">${pct}%</strong>
+      </div>
+    </div>`;
+}
+
+/** 把后端的长技术报错收敛成一句用户能懂的话（完整原文留在日志与 title 里）。 */
+function friendlyEnhanceError(raw, etFn = globalThis.et) {
+  const text = String(raw || '').trim();
+  if (!text) return '';
+  if (/403|forbidden/i.test(text)) return etFn('agEnhance.errForbidden');
+  if (/timeout|timed out|超时|ECONNRESET|connection reset|连接被重置|连接方在一段时间/i.test(text)) {
+    return etFn('agEnhance.errNetwork');
+  }
+  if (/os error 5\b|拒绝访问|being used by another|正被另一进程使用|占用/i.test(text)) {
+    return etFn('agEnhance.errBusy');
+  }
+  const firstLine = text.split(/\r?\n/).find((line) => line.trim()) || text;
+  return firstLine.length > 120 ? `${firstLine.slice(0, 120)}…` : firstLine;
+}
+
+/** 失败留在卡片上：错误原因 + 重试 + 查看日志，不再只靠一次性弹窗。 */
+function buildEnhanceOpErrorHtml(op, itemId, appId, etFn) {
+  if (op?.status !== 'failed') return '';
+  const message = op.error || etFn('agEnhance.opFailedBadge');
+  return `<div class="enhance-op-error" role="alert">
+      <span class="enhance-op-error-text" title="${enhanceEscape(op.rawError || message)}">${enhanceEscape(message)}</span>
+      <div class="enhance-op-error-actions">
+        <button type="button" class="btn-ghost secondary enhance-op-retry" data-action="retryAntigravityEnhanceAction" data-arg="${enhanceEscape(itemId)}" data-pass-this>${enhanceEscape(etFn('agEnhance.retry'))}</button>
+        <button type="button" class="btn-ghost secondary enhance-op-log" data-action="toggleAntigravityEnhanceLog" data-arg="${enhanceEscape(appId)}">${enhanceEscape(etFn('agEnhance.viewLog'))}</button>
+      </div>
+    </div>`;
+}
+
 
 function buildLocalizationActionsHtml(installed, localized, showUpdateCheck = false, etFn = globalThis.et) {
   return [
@@ -315,24 +374,44 @@ function buildLocalizationActionsHtml(installed, localized, showUpdateCheck = fa
   ].join('');
 }
 
-function buildItemActionsHtml(item, showUpdateCheck = false, etFn = globalThis.et) {
+function buildEnhanceSecondaryActionsHtml(item, etFn = globalThis.et, ctx = {}) {
+  const { op = null, blocked = false, checking = false } = ctx;
+  const disabled = op?.status === 'running' || blocked || checking;
+  const label = checking
+    ? (typeof loadingHtml === 'function'
+      ? loadingHtml(etFn('agEnhance.checkingUpdate'), 12)
+      : enhanceEscape(etFn('agEnhance.checkingUpdate')))
+    : enhanceEscape(etFn('agEnhance.checkUpdateBtn'));
+  return `<button type="button" class="btn-ghost secondary" data-action="checkAntigravityEnhanceUpdate" data-arg="${enhanceEscape(item.id)}" data-pass-this${disabled ? ' disabled' : ''}>${label}</button>`;
+}
+
+function buildItemActionsHtml(item, showUpdateCheck = false, etFn = globalThis.et, ctx = {}) {
+  const { op = null, blocked = false } = ctx;
   const installed = Boolean(item.installed);
   const compatible = item.compatible !== false;
   const hasUpdate = Boolean(item.hasUpdate && item.latestVersion);
-  const primaryCls = installed && !hasUpdate ? 'btn-ghost secondary' : 'btn-primary';
+  const running = op?.status === 'running';
+  const disabled = running || blocked;
+  const primaryCls = installed && !hasUpdate && !running ? 'btn-ghost secondary' : 'btn-primary';
   let primaryLabel = etFn('agEnhance.install');
-  if (installed && hasUpdate) primaryLabel = `${etFn('agEnhance.updateToPrefix')}v${item.latestVersion}`;
-  else if (installed) primaryLabel = etFn('agEnhance.reinstallShort');
+  if (running) {
+    primaryLabel = etFn(op.action === 'uninstall' ? 'agEnhance.uninstalling' : (hasUpdate ? 'agEnhance.updatingShort' : 'agEnhance.installing'));
+  } else if (hasUpdate) {
+    // 只要 GitHub 上的程序有新版就给「更新」入口，不再要求先装进客户端
+    primaryLabel = `${etFn('agEnhance.updateToPrefix')}v${item.latestVersion}`;
+  } else if (installed) {
+    primaryLabel = etFn('agEnhance.reinstall');
+  }
 
   return [
     compatible
-      ? `<button type="button" class="${primaryCls}" data-action="installAntigravityEnhance" data-arg="${enhanceEscape(item.id)}" data-pass-this>${enhanceEscape(primaryLabel)}</button>`
+      ? `<button type="button" class="${primaryCls}" data-action="installAntigravityEnhance" data-arg="${enhanceEscape(item.id)}" data-pass-this${disabled ? ' disabled' : ''}>${enhanceEscape(primaryLabel)}</button>`
       : `<button type="button" class="btn-primary" disabled title="${enhanceEscape(etFn('agEnhance.incompatibleTitle'))}">${enhanceEscape(etFn('agEnhance.unavailable'))}</button>`,
     showUpdateCheck
-      ? `<button type="button" class="btn-ghost secondary" data-action="checkAntigravityEnhanceUpdate" data-arg="${enhanceEscape(item.id)}" data-pass-this>${enhanceEscape(etFn('agEnhance.checkUpdateBtn'))}</button>`
+      ? `<button type="button" class="btn-ghost secondary" data-action="checkAntigravityEnhanceUpdate" data-arg="${enhanceEscape(item.id)}" data-pass-this${disabled ? ' disabled' : ''}>${enhanceEscape(etFn('agEnhance.checkUpdateBtn'))}</button>`
       : '',
     installed
-      ? `<button type="button" class="btn-ghost danger" data-action="uninstallAntigravityEnhance" data-arg="${enhanceEscape(item.id)}" data-pass-this>${enhanceEscape(etFn('agEnhance.uninstall'))}</button>`
+      ? `<button type="button" class="btn-ghost danger" data-action="uninstallAntigravityEnhance" data-arg="${enhanceEscape(item.id)}" data-pass-this${disabled ? ' disabled' : ''}>${enhanceEscape(etFn('agEnhance.uninstall'))}</button>`
       : ''
   ].join('');
 }
@@ -352,6 +431,11 @@ Object.assign(globalThis, {
   antigravityEnhanceIcon,
   antigravityEnhanceBadge,
   antigravityEnhanceCard,
+  buildEnhanceStatusBadge,
+  buildEnhanceOpProgressHtml,
+  buildEnhanceOpErrorHtml,
+  friendlyEnhanceError,
+  buildEnhanceSecondaryActionsHtml,
   buildLocalizationActionsHtml,
   buildItemActionsHtml,
   resolveEnhanceConflictReason,

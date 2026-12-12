@@ -11,8 +11,8 @@ use super::pi::{
     PI_API_OPENAI_COMPLETIONS, PI_API_OPENAI_RESPONSES,
 };
 use super::yaml_block::{
-    entry_bool, entry_string, managed_write_state, parse_yaml_value, yaml_block_for_value,
-    yaml_block_text, yaml_set_top_level_block, yaml_set_top_level_scalar,
+    entry_bool, entry_string, entry_vendor_name, managed_write_state, parse_yaml_value,
+    yaml_block_for_value, yaml_block_text, yaml_set_top_level_block, yaml_set_top_level_scalar,
 };
 
 /// DeepSeek Harness settings.yaml（llm-pi-ai.providers）中受管 provider 的前缀。
@@ -116,21 +116,7 @@ pub(in crate::commands::platforms) fn harness_build_groups(entries: &[Value]) ->
         }
         let (base_url, api) = pi_endpoint_parts(&url);
         let api_key = entry_string(entry, "apiKey");
-        // 供应商名：vendor 优先，缺失时回落 name（外部导入/旧数据可能只有 name）
-        let name = entry
-            .get("vendor")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty() && *s != "user" && *s != "custom")
-            .or_else(|| {
-                entry
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty() && *s != "user" && *s != "custom")
-            })
-            .unwrap_or("AnyBridge")
-            .to_string();
+        let name = entry_vendor_name(entry);
 
         let mut model = serde_yaml::Mapping::new();
         model.insert(

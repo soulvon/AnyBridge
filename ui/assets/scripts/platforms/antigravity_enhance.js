@@ -16,7 +16,13 @@ function createAppEnhanceState() {
     hasLogActivity: false,
     logExpanded: false,
     busy: false,
-    loadSeq: 0
+    loadSeq: 0,
+    // 每项安装/卸载的独立执行态：running / failed / done，卡片按它渲染进度条与重试入口
+    ops: new Map(),
+    lastAction: new Map(),
+    checking: new Set(),
+    autoChecking: false,
+    autoCheckToken: 0
   };
 }
 
@@ -112,6 +118,8 @@ function clearAntigravityEnhanceLog(appArg = null) {
   setEnhanceLogExpanded(id, false);
 }
 
+// ─── 单项执行态由 antigravity_enhance_ops.js 提供（进度事件、失败重试、批量更新） ───
+
 function setAntigravityEnhanceBusy(appId, busy, activeBtn = null) {
   const id = normalizeEnhanceApp(appId);
   appState(id).busy = busy;
@@ -122,7 +130,9 @@ function setAntigravityEnhanceBusy(appId, busy, activeBtn = null) {
       || btn.classList.contains('antigravity-enhance-log-clear')
       || btn.classList.contains('antigravity-enhance-log-toggle')
       || btn.classList.contains('enhance-detail-close')
-      || btn.classList.contains('enhance-detail-open-external')) {
+      || btn.classList.contains('enhance-detail-open-external')
+      || btn.classList.contains('enhance-detail-link-btn')
+      || btn.classList.contains('enhance-card-title-btn')) {
       return;
     }
     if (btn === activeBtn) return;
@@ -254,29 +264,37 @@ function buildLocalizationCardHtml(appId) {
 
 function buildEnhanceItemCardHtml(appId, item) {
   const catalog = ANTIGRAVITY_ENHANCE_CATALOG[item.id] || {};
+  const state = appState(appId);
+  const op = state.ops.get(item.id) || null;
   const installed = Boolean(item.installed);
   const compatible = item.compatible !== false;
   const hasUpdate = Boolean(item.hasUpdate && item.latestVersion);
-  const tone = !compatible ? 'bad' : hasUpdate ? 'warn' : installed ? 'ok' : 'muted';
-  const badge = !compatible
-    ? et('agEnhance.hostMissingBadge')
-    : hasUpdate ? et('agEnhance.hasUpdateBadge') : (installed ? et('agEnhance.installed') : '');
+  const running = op?.status === 'running';
+  const failed = op?.status === 'failed';
+  const tone = failed || !compatible ? 'bad' : running || hasUpdate ? 'warn' : installed ? 'ok' : 'muted';
+  const runningOp = enhanceRunningOp(appId);
+  const blocked = Boolean(runningOp && runningOp.itemId !== item.id);
+  const statusBadge = buildEnhanceStatusBadge(item, op, et);
 
   return antigravityEnhanceCard({
     id: item.id,
     icon: catalog.icon || 'extension',
     tone,
     title: item.name || catalog.repo?.split('/').pop() || item.id,
-    badge,
+    badge: statusBadge.text,
+    badgeTone: statusBadge.tone,
+    // 版本胶囊展示本地程序版本（未安装时就是已下载的安装器版本），有新版再补箭头
     versionText: item.version ? `v${item.version}` : '',
     updatePill: hasUpdate ? `→ v${item.latestVersion}` : '',
     desc: (catalog.descKey ? et(catalog.descKey) : '') || item.description || '',
-    conflictHtml: buildEnhanceConflictCalloutsHtml(appState(appId).items, item, et, 'compact'),
+    opHtml: `${buildEnhanceOpProgressHtml(op, et)}${buildEnhanceOpErrorHtml(op, item.id, appId, et)}`,
+    conflictHtml: buildEnhanceConflictCalloutsHtml(state.items, item, et, 'compact'),
     introItems: (catalog.introKeys || []).map((k) => et(k)),
     detail: item.detail || '',
     repo: item.repo || catalog.repo || '',
-    actions: buildItemActionsHtml(item, false, et)
-  }, { expanded: appState(appId).expandedIntros.has(item.id), etFn: et });
+    secondaryActions: buildEnhanceSecondaryActionsHtml(item, et, { op, blocked, checking: state.checking.has(item.id) }),
+    actions: buildItemActionsHtml(item, false, et, { op, blocked })
+  }, { expanded: state.expandedIntros.has(item.id), etFn: et });
 }
 
 function buildIdeCdpCardHtml(appId) {
@@ -312,19 +330,38 @@ function buildIdeCdpCardHtml(appId) {
   }, { expanded: state.expandedIntros.has('antigravity-ide-cdp'), etFn: et });
 }
 
+function syncEnhanceUpdateAllButton(appId) {
+  const id = normalizeEnhanceApp(appId);
+  if (id !== 'antigravity') return;
+  const btn = document.getElementById('antigravityEnhanceUpdateAllBtn');
+  if (!btn) return;
+  const state = appState(id);
+  const updates = (state.items || []).filter((x) => x && x.hasUpdate && x.latestVersion && x.compatible !== false);
+  btn.hidden = updates.length === 0;
+  btn.disabled = updates.length === 0 || Boolean(enhanceRunningOp(id));
+}
+
 function renderAntigravityEnhanceCards(appId) {
   const id = normalizeEnhanceApp(appId);
-  const list = document.getElementById(appCfg(id).listId);
+  const cfg = appCfg(id);
+  const list = document.getElementById(cfg.listId);
   if (!list) return;
   const state = appState(id);
   const cards = id === 'antigravity-ide'
     ? [buildLocalizationCardHtml(id), buildIdeCdpCardHtml(id)]
     : (state.items || []).map((item) => buildEnhanceItemCardHtml(id, item));
   const isSingle = cards.length === 1;
+  const scroller = document.getElementById(cfg.listViewId);
+  const scrollTop = scroller ? scroller.scrollTop : 0;
   list.classList.toggle('is-single', isSingle);
   list.closest('.antigravity-enhance-modal')?.classList.toggle('is-single', isSingle);
   syncEnhanceHostTag(id);
-  list.innerHTML = cards.join('');
+  const checkingHtml = state.autoChecking && id !== 'antigravity-ide'
+    ? `<div class="enhance-checking-bar">${typeof loadingHtml === 'function' ? loadingHtml(et('agEnhance.checkingAllUpdates'), 12) : enhanceEscape(et('agEnhance.checkingAllUpdates'))}</div>`
+    : '';
+  list.innerHTML = `${checkingHtml}${cards.join('')}`;
+  if (scroller && scrollTop > 0) scroller.scrollTop = scrollTop;
+  syncEnhanceUpdateAllButton(id);
   if (state.activeDetailId) renderActiveEnhanceDetail(id);
 }
 
@@ -389,10 +426,41 @@ async function loadAntigravityEnhanceData(appId) {
   void syncAntigravityEnhanceEntryButton();
 }
 
+// 打开面板/刷新时静默探测全部条目的上游版本，让「更新」按钮不必先手动点检查更新才出现
+async function autoCheckEnhanceUpdates(appId) {
+  const id = normalizeEnhanceApp(appId);
+  if (id !== 'antigravity' || typeof invoke !== 'function') return;
+  const state = appState(id);
+  const targets = (state.items || []).filter((x) => x && x.compatible !== false);
+  if (!targets.length) return;
+  const token = (state.autoCheckToken || 0) + 1;
+  state.autoCheckToken = token;
+  state.autoChecking = true;
+  renderAntigravityEnhanceCards(id);
+  try {
+    await Promise.all(targets.map(async (item) => {
+      try {
+        await invoke('check_antigravity_enhance_update', { id: item.id });
+      } catch (_) {
+        // 静默探测：网络失败不打扰用户，沿用上一次已知状态
+      }
+    }));
+  } finally {
+    if (token === state.autoCheckToken) state.autoChecking = false;
+  }
+  if (token !== state.autoCheckToken) return;
+  await loadAntigravityEnhanceData(id);
+}
+
 async function refreshAntigravityEnhance(triggerOrApp = null, appArg = null) {
   const id = resolveEnhanceApp(triggerOrApp, appArg);
   const list = document.getElementById(appCfg(id).listId);
   if (!list || typeof invoke !== 'function') return;
+  // 上次尝试的失败态只属于那一次操作：重新打开/刷新时清掉，避免旧错误一直挂在卡片上
+  const state = appState(id);
+  for (const [itemId, op] of state.ops) {
+    if (op?.status === 'failed') state.ops.delete(itemId);
+  }
   const hasExistingCards = Boolean(list.querySelector('.enhance-card'));
   if (!hasExistingCards) {
     const label = enhanceEscape(et('agEnhance.detecting'));
@@ -403,6 +471,7 @@ async function refreshAntigravityEnhance(triggerOrApp = null, appArg = null) {
   if (btn && typeof setLoading === 'function') setLoading(btn, et('agEnhance.refreshing'));
   try {
     await loadAntigravityEnhanceData(id);
+    void autoCheckEnhanceUpdates(id);
   } catch (err) {
     const msg = `${et('agEnhance.detectFailed')}${err?.message || err}`;
     if (!hasExistingCards) {
@@ -421,11 +490,17 @@ async function openEnhanceModalForApp(appId) {
   const modal = document.getElementById(appCfg(id).modalId);
   if (!modal) return;
   closeAntigravityEnhanceDetail(id);
+  bindAntigravityEnhanceProgressEvents();
   const state = appState(id);
-  state.hasLogActivity = false;
-  setEnhanceLogExpanded(id, false);
+  const running = Boolean(enhanceRunningOp(id));
+  // 有任务在跑时保留日志与进度，避免关窗再打开就丢失反馈
+  if (!running) {
+    state.hasLogActivity = false;
+    setEnhanceLogExpanded(id, false);
+  }
   modal.classList.add('active');
-  clearAntigravityEnhanceLog(id);
+  if (!running) clearAntigravityEnhanceLog(id);
+  renderAntigravityEnhanceCards(id);
   await refreshAntigravityEnhance(document.getElementById(appCfg(id).refreshBtnId), id);
 }
 
@@ -469,78 +544,27 @@ async function promptRestartAfterEnhanceChange(promptKey, appId) {
   return false;
 }
 
-async function confirmAndRunPackageAction(triggerEl, id, opts) {
-  const itemId = typeof triggerEl === 'string' ? triggerEl : id;
-  const btn = typeof triggerEl === 'string' ? null : triggerEl;
-  const appId = resolveEnhanceApp(btn, 'antigravity');
-  if (!itemId || typeof invoke !== 'function') return;
-  const confirmMessage = opts.confirmText || et(opts.confirmKey);
-  const confirmed = typeof showCustomConfirm === 'function'
-    ? await showCustomConfirm(confirmMessage, et(opts.confirmTitleKey), 'warn')
-    : true;
-  if (!confirmed) return;
-
-  await executeEnhanceAction(appId, {
-    triggerEl: btn,
-    loadingKey: opts.loadingKey,
-    startText: `${et(opts.startKey)}${itemId}`,
-    failTitleKey: opts.failTitleKey,
-    run: async () => {
-      const output = await invoke(opts.command, opts.buildPayload(itemId));
-      if (output) appendAntigravityEnhanceLog(output.trim(), 'ok', appId);
-      appendAntigravityEnhanceLog(et(opts.doneKey), 'ok', appId);
-      if (typeof showBottomToast === 'function') showBottomToast(et(opts.toastKey), 'success');
-      await loadAntigravityEnhanceData(appId);
-      await promptRestartAfterEnhanceChange(opts.restartKey, appId);
-    }
-  });
-}
-
-function installAntigravityEnhance(triggerEl, id) {
-  const itemId = typeof triggerEl === 'string' ? triggerEl : id;
-  const items = appState('antigravity').items || [];
-  const item = items.find((x) => x.id === itemId) || { id: itemId };
-  return confirmAndRunPackageAction(triggerEl, id, {
-    confirmText: buildEnhanceInstallConfirmText(items, item, et),
-    confirmKey: getBaseInstallConfirmKey(itemId),
-    confirmTitleKey: 'agEnhance.installTitle',
-    loadingKey: 'agEnhance.installing',
-    startKey: 'agEnhance.installStart',
-    failTitleKey: 'agEnhance.installFailTitle',
-    command: 'install_antigravity_enhance',
-    buildPayload: (argId) => ({ id: argId, forceUpdate: Boolean(item?.hasUpdate) }),
-    doneKey: 'agEnhance.installDone',
-    toastKey: 'agEnhance.installToast',
-    restartKey: 'agEnhance.installRestartPrompt'
-  });
-}
-
-function uninstallAntigravityEnhance(triggerEl, id) {
-  const itemId = typeof triggerEl === 'string' ? triggerEl : id;
-  return confirmAndRunPackageAction(triggerEl, id, {
-    confirmKey: getBaseUninstallConfirmKey(itemId),
-    confirmTitleKey: 'agEnhance.uninstallTitle',
-    loadingKey: 'agEnhance.uninstalling',
-    startKey: 'agEnhance.uninstallStart',
-    failTitleKey: 'agEnhance.uninstallFailTitle',
-    command: 'uninstall_antigravity_enhance',
-    buildPayload: (argId) => ({ id: argId }),
-    doneKey: 'agEnhance.uninstallDone',
-    toastKey: 'agEnhance.uninstallToast',
-    restartKey: 'agEnhance.uninstallRestartPrompt'
-  });
-}
-
-async function checkAntigravityEnhanceUpdateCore(appId, itemId, silentToast = false) {
-  const info = await invoke('check_antigravity_enhance_update', { id: itemId });
-  const msg = info?.hasUpdate
-    ? `${et('agEnhance.pluginUpdateFoundPrefix')}v${info.latestVersion}`
-    : `${et('agEnhance.pluginUpToDatePrefix')}v${info?.latestVersion || '-'}`;
-  appendAntigravityEnhanceLog(msg, 'ok', appId);
-  if (!silentToast && typeof showBottomToast === 'function') {
-    showBottomToast(msg, info?.hasUpdate ? 'success' : 'info');
+// 单项更新探测：只锁该卡片的检查按钮（按钮内显示加载态），不冻结整个弹窗
+async function runEnhanceUpdateCheck(appId, itemId) {
+  const id = normalizeEnhanceApp(appId);
+  const state = appState(id);
+  if (!itemId || typeof invoke !== 'function' || state.checking.has(itemId)) return null;
+  state.checking.add(itemId);
+  renderAntigravityEnhanceCards(id);
+  try {
+    const info = await invoke('check_antigravity_enhance_update', { id: itemId });
+    const msg = info?.hasUpdate
+      ? `${et('agEnhance.pluginUpdateFoundPrefix')}v${info.latestVersion}`
+      : `${et('agEnhance.pluginUpToDatePrefix')}v${info?.latestVersion || '-'}`;
+    appendAntigravityEnhanceLog(msg, 'ok', id);
+    return info;
+  } catch (err) {
+    appendAntigravityEnhanceLog(`${itemId}${et('agEnhance.checkOneSkipped')}${err?.message || err}`, 'warn', id);
+    return null;
+  } finally {
+    state.checking.delete(itemId);
+    renderAntigravityEnhanceCards(id);
   }
-  return info;
 }
 
 async function checkAntigravityEnhanceUpdate(triggerEl, id) {
@@ -549,16 +573,14 @@ async function checkAntigravityEnhanceUpdate(triggerEl, id) {
   const appId = resolveEnhanceApp(btn, 'antigravity');
   if (!itemId) return;
 
-  await executeEnhanceAction(appId, {
-    triggerEl: btn,
-    loadingKey: 'agEnhance.checkingUpdate',
-    startText: et('agEnhance.checkingPluginUpdate'),
-    toastInsteadOfAlert: true,
-    run: async () => {
-      await checkAntigravityEnhanceUpdateCore(appId, itemId, false);
-      await loadAntigravityEnhanceData(appId);
-    }
-  });
+  const info = await runEnhanceUpdateCheck(appId, itemId);
+  await loadAntigravityEnhanceData(appId);
+  if (info && typeof showBottomToast === 'function') {
+    const msg = info.hasUpdate
+      ? `${et('agEnhance.pluginUpdateFoundPrefix')}v${info.latestVersion}`
+      : `${et('agEnhance.pluginUpToDatePrefix')}v${info?.latestVersion || '-'}`;
+    showBottomToast(msg, info.hasUpdate ? 'success' : 'info');
+  }
 }
 
 async function checkLocUpdateCore(appId, silentToast = false) {
@@ -600,39 +622,46 @@ async function checkAntigravityEnhanceLocUpdate(triggerEl) {
 
 async function checkAllAntigravityEnhanceUpdates(triggerEl, appArg = null) {
   const appId = resolveEnhanceApp(triggerEl, appArg);
-  const isIde = appId === 'antigravity-ide';
-  await executeEnhanceAction(appId, {
-    triggerEl,
-    loadingKey: 'agEnhance.checkingUpdate',
-    startText: et(isIde ? 'agEnhance.checkingIdeUpdates' : 'agEnhance.checkingAllUpdates'),
-    toastInsteadOfAlert: true,
-    run: async () => {
-      let anyUpdate = false;
-      if (isIde) {
+  if (appId === 'antigravity-ide') {
+    await executeEnhanceAction(appId, {
+      triggerEl,
+      loadingKey: 'agEnhance.checkingUpdate',
+      startText: et('agEnhance.checkingIdeUpdates'),
+      toastInsteadOfAlert: true,
+      run: async () => {
+        let anyUpdate = false;
         try {
           const info = await checkLocUpdateCore(appId, true);
           anyUpdate = Boolean(info?.hasUpdate);
         } catch (err) {
           appendAntigravityEnhanceLog(`${et('agEnhance.locCheckSkipped')}${err?.message || err}`, 'warn', appId);
         }
-      } else {
-        const listed = (appState(appId).items || []).map((x) => x.id).filter(Boolean);
-        const ids = listed.length ? listed : Object.keys(ANTIGRAVITY_ENHANCE_CATALOG);
-        for (const itemId of ids) {
-          try {
-            const info = await checkAntigravityEnhanceUpdateCore(appId, itemId, true);
-            anyUpdate = anyUpdate || Boolean(info?.hasUpdate);
-          } catch (err) {
-            appendAntigravityEnhanceLog(`${itemId}${et('agEnhance.checkOneSkipped')}${err?.message || err}`, 'warn', appId);
-          }
+        await loadAntigravityEnhanceData(appId);
+        if (typeof showBottomToast === 'function') {
+          showBottomToast(et(anyUpdate ? 'agEnhance.allCheckHasUpdateToast' : 'agEnhance.allCheckLatestToast'), anyUpdate ? 'success' : 'info');
         }
       }
-      await loadAntigravityEnhanceData(appId);
-      if (typeof showBottomToast === 'function') {
-        showBottomToast(et(anyUpdate ? 'agEnhance.allCheckHasUpdateToast' : 'agEnhance.allCheckLatestToast'), anyUpdate ? 'success' : 'info');
-      }
+    });
+    return;
+  }
+
+  // 桌面端：逐项并行探测，每张卡片自己显示「检查中…」，不冻结其它操作
+  const state = appState(appId);
+  const btn = triggerEl && typeof triggerEl.querySelectorAll === 'function' ? triggerEl : null;
+  if (btn && typeof setLoading === 'function') setLoading(btn, et('agEnhance.checkingUpdate'));
+  appendAntigravityEnhanceLog(et('agEnhance.checkingAllUpdates'), 'info', appId);
+  try {
+    const listed = (state.items || []).map((x) => x.id).filter(Boolean);
+    const ids = listed.length ? listed : Object.keys(ANTIGRAVITY_ENHANCE_CATALOG);
+    const infos = await Promise.all(ids.map((itemId) => runEnhanceUpdateCheck(appId, itemId)));
+    await loadAntigravityEnhanceData(appId);
+    const anyUpdate = infos.some((info) => Boolean(info?.hasUpdate));
+    if (typeof showBottomToast === 'function') {
+      showBottomToast(et(anyUpdate ? 'agEnhance.allCheckHasUpdateToast' : 'agEnhance.allCheckLatestToast'), anyUpdate ? 'success' : 'info');
     }
-  });
+  } finally {
+    if (btn && typeof clearLoading === 'function') clearLoading(btn);
+  }
 }
 
 async function waitForAntigravityCdp(attempts, intervalMs) {
@@ -746,10 +775,11 @@ Object.assign(globalThis, {
   buildLocalizationActionsHtml, buildItemActionsHtml,
   appendAntigravityEnhanceLog, clearAntigravityEnhanceLog, toggleAntigravityEnhanceLog,
   syncAntigravityEnhanceEntryButton,
+  renderAntigravityEnhanceCards, loadAntigravityEnhanceData, promptRestartAfterEnhanceChange,
   openAntigravityEnhanceModal, closeAntigravityEnhanceModal,
   openAntigravityIdeEnhanceModal, closeAntigravityIdeEnhanceModal,
   refreshAntigravityEnhance, toggleAntigravityEnhanceIntro, openAntigravityEnhanceRepo,
-  installAntigravityEnhance, uninstallAntigravityEnhance, checkAntigravityEnhanceUpdate,
+  checkAntigravityEnhanceUpdate,
   checkAntigravityEnhanceLocUpdate, checkAllAntigravityEnhanceUpdates,
   applyAntigravityEnhanceLocalization, restoreAntigravityEnhanceLocalization,
   handleAntigravityEnhanceCdpAction

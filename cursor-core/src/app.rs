@@ -6,14 +6,13 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     api,
-    config::{Config, ConsoleSource},
+    config::Config,
     control,
     cursor::{
         prompting::{PromptAssets, PromptCompiler},
         transport::TransportRegistry,
     },
     local_app::CursorHarness,
-    plugin::{PluginRegistry, PluginRuntime},
     provider::ProviderRouter,
     search::WebCache,
     store::Store,
@@ -49,46 +48,24 @@ impl App {
         }
         let assets = PromptAssets::embedded()?;
         let compiler = PromptCompiler::new(assets);
-        let plugin_runtime = PluginRuntime::managed()?;
-        let plugins = PluginRegistry::managed(
-            store.clone(),
-            plugin_runtime.clone(),
-            config.app_version.clone(),
-        )?;
         let clients = crate::network::NetworkClients::new(store.clone());
         let provider = std::sync::Arc::new(ProviderRouter::new(
             store.clone(),
-            plugins.clone(),
             clients.clone(),
             config.provider_request_timeout,
             config.provider_stream_idle_timeout,
         ));
-        let registry = TransportRegistry::with_plugins(
-            store.clone(),
-            provider.clone(),
-            compiler,
-            WebCache::managed()?,
-            plugins.clone(),
-            crate::config::managed_data_dir()?.join("rules"),
-        );
-        let control = control::ControlService::new(
+        let registry = TransportRegistry::with_web_cache_and_rules(
             store.clone(),
             provider,
-            plugin_runtime,
-            plugins,
-            clients.clone(),
-        )?;
+            compiler,
+            WebCache::managed()?,
+            crate::config::managed_data_dir()?.join("rules"),
+        );
+        let control = control::ControlService::new(store.clone(), clients.clone())?;
         let harness = control.cursor_harness().clone();
-        let mut router = api::router(registry.clone(), clients.clone())?;
-        router = match &config.console {
-            Some(ConsoleSource::Directory(directory)) => {
-                router.merge(control::web_router(control.clone(), directory))
-            }
-            Some(ConsoleSource::Proxy(target)) => {
-                router.merge(control::proxy_web_router(control.clone(), target.clone()))
-            }
-            None => router.merge(control::api_router(control.clone())),
-        };
+        let router = api::router(registry.clone(), clients.clone())?
+            .merge(control::api_router(control));
         Ok(Self {
             router,
             registry,

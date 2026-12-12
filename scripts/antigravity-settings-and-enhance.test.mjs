@@ -122,6 +122,7 @@ test('antigravity_enhance 双端独立弹窗、原项目命名、四卡分级冲
   const renderSrc = readRepoFile('ui/assets/scripts/platforms/antigravity_enhance_render.js');
   const detailSrc = readRepoFile('ui/assets/scripts/platforms/antigravity_enhance_detail.js');
   const enhanceSrc = readRepoFile('ui/assets/scripts/platforms/antigravity_enhance.js');
+  const enhanceOpsSrc = readRepoFile('ui/assets/scripts/platforms/antigravity_enhance_ops.js');
   const zhSrc = readRepoFile('ui/assets/i18n/zh-CN.js');
   const dom = new JSDOM(`<!doctype html><html><body>
     ${partialHtml}
@@ -317,6 +318,7 @@ test('antigravity_enhance 双端独立弹窗、原项目命名、四卡分级冲
   vm.runInContext(renderSrc, sandbox);
   vm.runInContext(detailSrc, sandbox);
   vm.runInContext(enhanceSrc, sandbox);
+  vm.runInContext(enhanceOpsSrc, sandbox);
 
   // 1. Antigravity 展示四张原项目命名卡片，且同应用慢返回不得覆盖后续刷新
   const pSlowDesktop = sandbox.refreshAntigravityEnhance('antigravity');
@@ -350,6 +352,20 @@ test('antigravity_enhance 双端独立弹窗、原项目命名、四卡分级冲
   assert.ok(desktopHtml.includes('内置官方界面汉化切换'), 'antigravity-context-viewer 卡片应标明内置汉化能力');
   assert.equal(desktopHtml.includes('Antigravity-Chinese-Localization'), false, 'Antigravity 弹窗不应再出现独立汉化卡片');
   assert.equal(desktopHtml.includes('上下文与多账号看板'), false, '不得回退为自定义功能名称');
+  assert.equal(
+    dom.window.document.getElementById('antigravityEnhanceUpdateAllBtn')?.hidden,
+    true,
+    '没有可更新项时头部全部更新按钮应隐藏',
+  );
+
+  // 打开面板即静默探测全部条目的上游版本，避免「更新」按钮必须先手动点检查更新才出现
+  await new Promise((r) => setTimeout(r, 30));
+  assert.ok(
+    checkedPluginIds.includes('antigravity-context-viewer')
+      && checkedPluginIds.includes('antigravity-codex-theme')
+      && checkedPluginIds.includes('antigravity-minimal-theme'),
+    '打开面板应对全部条目自动探测上游版本',
+  );
 
   // 1.5 叠层二级 GitHub 详情弹窗：打开时保持底层列表完整可见，同时校验降级 Markdown 与 GitHub 在线 HTML 清洗
   const hubModalOverlay = dom.window.document.getElementById('antigravityEnhanceModal');
@@ -467,6 +483,8 @@ test('antigravity_enhance 双端独立弹窗、原项目命名、四卡分级冲
   );
 
   // 3. 全局「检查更新」必须遍历全部 5 个桌面端插件
+  // 打开/刷新面板会对已安装项做静默探测，这里先清空记录，只统计显式「检查更新」的遍历
+  checkedPluginIds.length = 0;
   await sandbox.checkAllAntigravityEnhanceUpdates(null, 'antigravity');
   assert.deepEqual(
     checkedPluginIds,
@@ -496,5 +514,116 @@ test('antigravity_enhance 双端独立弹窗、原项目命名、四卡分级冲
   assert.equal(ideHtml.includes('antigravity-context-viewer'), false, 'IDE 弹窗不得混入仅桌面端插件');
   assert.equal(ideHtml.includes('antigravity-usage-monitor'), false, 'IDE 弹窗不得混入仅桌面端插件');
   assert.equal(ideHtml.includes('antigravity-codex-theme'), false, 'IDE 弹窗不得混入仅桌面端主题');
+
+  // 5. 安装失败留在卡片上可重试，重试成功后自动清理失败态；批量更新按卡片顺序串行执行
+  sandbox.showCustomConfirm = async () => true;
+  const installCalls = [];
+  let usageInstalled = false;
+  sandbox.invoke = (cmd, args) => {
+    if (cmd === 'get_antigravity_enhance_status') {
+      return Promise.resolve(mkDesktopItems('0.8.10').map((entry) => (
+        entry.id === 'antigravity-usage-monitor'
+          ? { ...entry, installed: usageInstalled, version: usageInstalled ? '1.2.3' : null }
+          : entry
+      )));
+    }
+    if (cmd === 'install_antigravity_enhance') {
+      installCalls.push(args);
+      if (installCalls.length === 1) return Promise.reject(new Error('模拟下载失败'));
+      usageInstalled = true;
+      return Promise.resolve('已部署 usage-monitor');
+    }
+    return Promise.resolve(null);
+  };
+
+  await sandbox.installAntigravityEnhance('antigravity-usage-monitor');
+  const failedCard = dom.window.document.querySelector('#antigravityEnhanceList .enhance-card[data-enhance-item="antigravity-usage-monitor"]');
+  assert.ok(failedCard?.querySelector('.enhance-op-error'), '安装失败后卡片内应保留错误块');
+  assert.ok(failedCard?.innerHTML.includes('retryAntigravityEnhanceAction'), '失败卡片应提供重试入口');
+  assert.ok(failedCard?.innerHTML.includes('模拟下载失败'), '失败卡片应展示真实错误原因');
+
+  await sandbox.retryAntigravityEnhanceAction(null, 'antigravity-usage-monitor');
+  const retriedCard = dom.window.document.querySelector('#antigravityEnhanceList .enhance-card[data-enhance-item="antigravity-usage-monitor"]');
+  assert.equal(retriedCard?.querySelector('.enhance-op-error'), null, '重试成功后应清除卡片失败态');
+  assert.ok(retriedCard?.innerHTML.includes('已安装'), '重试成功后卡片应显示已安装状态');
+  assert.equal(installCalls.length, 2, '重试应真正重新调用安装命令');
+
+  const batchCalls = [];
+  sandbox.invoke = (cmd) => {
+    if (cmd === 'get_antigravity_enhance_status') {
+      return Promise.resolve(mkDesktopItems('0.8.10').map((entry) => (
+        entry.id === 'antigravity-usage-monitor'
+          ? { ...entry, installed: false, version: '1.0.0', hasUpdate: true, latestVersion: '1.4.3' }
+          : entry
+      )));
+    }
+    return Promise.resolve(null);
+  };
+  await sandbox.refreshAntigravityEnhance('antigravity');
+  const notInstalledCard = dom.window.document.querySelector('#antigravityEnhanceList .enhance-card[data-enhance-item="antigravity-usage-monitor"]');
+  assert.ok(notInstalledCard?.innerHTML.includes('有新版本'), '本地程序落后于上游时应显示有新版本');
+  assert.ok(notInstalledCard?.innerHTML.includes('→ v1.4.3'), '本地程序落后时应展示版本箭头');
+  assert.ok(notInstalledCard?.innerHTML.includes('更新到 v1.4.3'), '只要 GitHub 程序有新版就必须给出更新按钮，与是否装进客户端无关');
+  assert.equal(
+    notInstalledCard?.innerHTML.includes('未安装'),
+    false,
+    '有新版时徽标让位给「有新版本」，安装态由卸载按钮是否存在体现',
+  );
+
+  // 单项检查更新只锁该卡，不冻结其它卡片
+  let resolveCheck = null;
+  sandbox.invoke = (cmd, args) => {
+    if (cmd === 'check_antigravity_enhance_update') {
+      return new Promise((resolve) => {
+        resolveCheck = () => resolve({ id: args?.id, latestVersion: '9.9.9', hasUpdate: false });
+      });
+    }
+    if (cmd === 'get_antigravity_enhance_status') return Promise.resolve(mkDesktopItems('0.8.10'));
+    return Promise.resolve(null);
+  };
+  const pendingCheck = sandbox.checkAntigravityEnhanceUpdate(null, 'antigravity-context-viewer');
+  await new Promise((r) => setTimeout(r, 20));
+  const checkingBtn = dom.window.document.querySelector(
+    '#antigravityEnhanceList .enhance-card[data-enhance-item="antigravity-context-viewer"] button[data-action="checkAntigravityEnhanceUpdate"]',
+  );
+  assert.ok(checkingBtn?.textContent.includes('检查中'), '检查中的卡片按钮应显示检查中态');
+  assert.equal(checkingBtn?.disabled, true, '检查中的卡片按钮应禁用');
+  const otherCheckBtn = dom.window.document.querySelector(
+    '#antigravityEnhanceList .enhance-card[data-enhance-item="antigravity-codex-theme"] button[data-action="checkAntigravityEnhanceUpdate"]',
+  );
+  assert.equal(otherCheckBtn?.disabled, false, '单项检查更新不得冻结其它卡片按钮');
+  resolveCheck();
+  await pendingCheck;
+
+  sandbox.invoke = (cmd, args) => {
+    if (cmd === 'get_antigravity_enhance_status') {
+      return Promise.resolve(mkDesktopItems('0.8.10').map((entry) => ({
+        ...entry,
+        installed: true,
+        hasUpdate: entry.id === 'antigravity-context-viewer' || entry.id === 'antigravity-codex-theme',
+        latestVersion: entry.id === 'antigravity-context-viewer' ? '0.9.0'
+          : entry.id === 'antigravity-codex-theme' ? '1.4.0' : null
+      })));
+    }
+    if (cmd === 'install_antigravity_enhance') {
+      batchCalls.push(args);
+      return Promise.resolve('ok');
+    }
+    return Promise.resolve(null);
+  };
+  await sandbox.refreshAntigravityEnhance('antigravity');
+  const updateAllBtn = dom.window.document.getElementById('antigravityEnhanceUpdateAllBtn');
+  assert.ok(updateAllBtn && !updateAllBtn.hidden, '存在可更新项时弹窗头部应出现全部更新按钮');
+  assert.ok(
+    dom.window.document.getElementById('antigravityEnhanceList').innerHTML.includes('更新到 v0.9.0'),
+    '已安装且有新版本时主按钮应明确变为「更新到 vX」',
+  );
+  await sandbox.updateAllAntigravityEnhance(null, 'antigravity');
+  assert.deepEqual(
+    batchCalls.map((call) => call.id),
+    ['antigravity-context-viewer', 'antigravity-codex-theme'],
+    '批量更新应按卡片顺序逐个安装可更新项',
+  );
+  assert.ok(batchCalls.every((call) => call.forceUpdate === true), '批量更新必须强制拉取上游最新版本');
 });
 

@@ -205,7 +205,7 @@ fn windsurf_baseline_module_is_complete() {
     // 与三类词典，且词条量是人工打磨级别（800+，不是 137 条的小词典）。
     for (name, script) in [
         ("windsurf", BASELINE_SCRIPT),
-        ("devin", DEVIN_BASELINE_SCRIPT),
+        ("devin", devin_baseline_script()),
     ] {
         assert!(script.contains("MutationObserver"), "{name} 应有实时观察引擎");
         assert!(script.contains("const TRANSLATIONS = new Map(["), "{name} 应有静态词典");
@@ -220,9 +220,15 @@ fn windsurf_baseline_module_is_complete() {
         let n = count_entries(script);
         assert!(n > 500, "{name} 词典应 500+ 词条，实际 {}", n);
     }
-    // 平台内容差异：Devin 版有 Devin 专有条目（两者词典各自独立演化）
-    assert!(BASELINE_SCRIPT.contains("Windsurf"));
-    assert!(DEVIN_BASELINE_SCRIPT.contains("Devin"));
+    // 平台内容差异：Devin 版由共享基线派生，精确转换品牌词并保留 Devin 专有词条与小写 .windsurf/ 原文
+    let devin = devin_baseline_script();
+    assert!(BASELINE_SCRIPT.contains("['Windsurf Tab', 'Windsurf 补全']"));
+    assert!(devin.contains("['Devin Tab', 'Devin 补全']"));
+    assert!(devin.contains("['Share terminal activity', '共享终端活动']"));
+    assert!(devin.contains("['Hide configuration', '隐藏配置']"));
+    assert!(devin.contains(".windsurf/"), "Devin 基线应保留小写 .windsurf/ 迁移提示原文");
+    assert!(!devin.contains("Windsurf Tab"), "Devin 基线不得残留 Windsurf 品牌词条");
+    assert!(devin.contains("__anybridgeHansAuxWindow"), "Devin 共享基线同步继承辅助窗口防白屏修复");
 }
 
 #[test]

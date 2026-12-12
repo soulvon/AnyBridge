@@ -72,6 +72,23 @@ fn npm_shim_version_reads_package_json() {
         "双层 node_modules 布局也应命中"
     );
 
+    // Windows 全局 npm shim 布局：<prefix>/foo.cmd 与同级 <prefix>/node_modules/<pkg>
+    let win_prefix = dir.join("npm-global");
+    let win_shim = win_prefix.join("foo.cmd");
+    std::fs::create_dir_all(&win_prefix).unwrap();
+    let win_pkg = win_prefix.join("node_modules").join("@scope").join("foo");
+    std::fs::create_dir_all(&win_pkg).unwrap();
+    std::fs::write(
+        win_pkg.join("package.json"),
+        r#"{"name":"@scope/foo","version":"3.1.4"}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        npm_shim_version(&win_shim, "@scope/foo").as_deref(),
+        Some("3.1.4"),
+        "Windows 全局 .cmd shim 应直读同级 node_modules 包版本"
+    );
+
     let _ = std::fs::remove_dir_all(&dir);
 }
 

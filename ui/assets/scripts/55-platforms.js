@@ -14,6 +14,7 @@ import './platforms/antigravity_enhance_catalog.js';
 import './platforms/antigravity_enhance_render.js';
 import './platforms/antigravity_enhance_detail.js';
 import './platforms/antigravity_enhance.js';
+import './platforms/antigravity_enhance_ops.js';
 import './platforms/antigravity_models.js';
 import './platforms/antigravity_modals.js';
 import './platforms/antigravity_add.js';

@@ -11,7 +11,6 @@ use crate::{
     api::cursor::proxy::{self, CursorProxy},
     cursor::{protocol::proto::agent::v1 as agent, transport::TransportRegistry},
     model::ModelConfig,
-    plugin::PluginModelDescriptor,
     Error, Result,
 };
 
@@ -21,7 +20,7 @@ mod proto;
 #[cfg(test)]
 mod tests;
 
-use builder::{available_model, available_plugin_model, usable_model, usable_plugin_model};
+use builder::{available_model, usable_model};
 use proto::{
     AvailableModelsAddition, DefaultModelNudgeDataResponse, DefaultModelResponse,
     UsableModelsAddition,
@@ -33,24 +32,13 @@ pub async fn available_models(
     request: Request<Body>,
 ) -> Result<Response<Body>> {
     let models = registry.store().models().await?;
-    let plugin_models = match registry.plugins() {
-        Some(plugins) => plugins.configured_models().await,
-        None => Vec::new(),
-    };
     tracing::info!(
         model_count = models.len(),
-        plugin_model_count = plugin_models.len(),
         "appending BYOK models to Cursor AvailableModels"
     );
-    let mut available_models = models.iter().map(available_model).collect::<Vec<_>>();
-    available_models.extend(plugin_models.iter().map(available_plugin_model));
     let local = AvailableModelsAddition {
-        model_names: models
-            .iter()
-            .map(|model| model.model_hash.clone())
-            .chain(plugin_models.iter().map(|model| model.id.clone()))
-            .collect(),
-        models: available_models,
+        model_names: models.iter().map(|model| model.model_hash.clone()).collect(),
+        models: models.iter().map(available_model).collect(),
     }
     .encode_to_vec();
     match proxy::forward_buffered(&proxy, request).await {
@@ -68,21 +56,12 @@ pub async fn usable_models(
     request: Request<Body>,
 ) -> Result<Response<Body>> {
     let models = registry.store().models().await?;
-    let plugin_models = match registry.plugins() {
-        Some(plugins) => plugins.configured_models().await,
-        None => Vec::new(),
-    };
     tracing::info!(
         model_count = models.len(),
-        plugin_model_count = plugin_models.len(),
         "appending BYOK models to Cursor GetUsableModels"
     );
     let local = UsableModelsAddition {
-        models: models
-            .iter()
-            .map(usable_model)
-            .chain(plugin_models.iter().map(usable_plugin_model))
-            .collect(),
+        models: models.iter().map(usable_model).collect(),
     }
     .encode_to_vec();
     match proxy::forward_buffered(&proxy, request).await {
@@ -98,10 +77,9 @@ pub async fn default_model_for_cli(
     State(registry): State<TransportRegistry>,
 ) -> Result<Response<Body>> {
     let models = registry.store().models().await?;
-    let plugin_models = configured_plugin_models(&registry).await;
     Ok(local_response(
         agent::GetDefaultModelForCliResponse {
-            model: default_model_details(&models, &plugin_models),
+            model: default_model_details(&models),
         }
         .encode_to_vec(),
     ))
@@ -109,9 +87,8 @@ pub async fn default_model_for_cli(
 
 pub async fn default_model(State(registry): State<TransportRegistry>) -> Result<Response<Body>> {
     let models = registry.store().models().await?;
-    let plugin_models = configured_plugin_models(&registry).await;
     Ok(local_response(
-        default_model_response(&models, &plugin_models).encode_to_vec(),
+        default_model_response(&models).encode_to_vec(),
     ))
 }
 
@@ -119,45 +96,24 @@ pub async fn default_model_nudge(
     State(registry): State<TransportRegistry>,
 ) -> Result<Response<Body>> {
     let models = registry.store().models().await?;
-    let plugin_models = configured_plugin_models(&registry).await;
     Ok(local_response(
-        default_model_nudge_response(&models, &plugin_models).encode_to_vec(),
+        default_model_nudge_response(&models).encode_to_vec(),
     ))
 }
 
-async fn configured_plugin_models(registry: &TransportRegistry) -> Vec<PluginModelDescriptor> {
-    match registry.plugins() {
-        Some(plugins) => plugins.configured_models().await,
-        None => Vec::new(),
-    }
+fn default_model_details(models: &[ModelConfig]) -> Option<agent::ModelDetails> {
+    models.first().map(usable_model)
 }
 
-fn default_model_details(
-    models: &[ModelConfig],
-    plugin_models: &[PluginModelDescriptor],
-) -> Option<agent::ModelDetails> {
-    models
-        .first()
-        .map(usable_model)
-        .or_else(|| plugin_models.first().map(usable_plugin_model))
-}
-
-fn default_model_id<'a>(
-    models: &'a [ModelConfig],
-    plugin_models: &'a [PluginModelDescriptor],
-) -> &'a str {
+fn default_model_id(models: &[ModelConfig]) -> &str {
     models
         .first()
         .map(|model| model.model_hash.as_str())
-        .or_else(|| plugin_models.first().map(|model| model.id.as_str()))
         .unwrap_or_default()
 }
 
-fn default_model_response(
-    models: &[ModelConfig],
-    plugin_models: &[PluginModelDescriptor],
-) -> DefaultModelResponse {
-    let model = default_model_id(models, plugin_models).to_owned();
+fn default_model_response(models: &[ModelConfig]) -> DefaultModelResponse {
+    let model = default_model_id(models).to_owned();
     DefaultModelResponse {
         thinking_model: model.clone(),
         model,
@@ -166,17 +122,13 @@ fn default_model_response(
     }
 }
 
-fn default_model_nudge_response(
-    models: &[ModelConfig],
-    plugin_models: &[PluginModelDescriptor],
-) -> DefaultModelNudgeDataResponse {
+fn default_model_nudge_response(models: &[ModelConfig]) -> DefaultModelNudgeDataResponse {
     DefaultModelNudgeDataResponse {
         nudge_date: "0".into(),
         should_default_switch_on_new_chat: false,
         models_with_no_default_switch: models
             .iter()
             .map(|model| model.model_hash.clone())
-            .chain(plugin_models.iter().map(|model| model.id.clone()))
             .collect(),
         conversion_model_override: String::new(),
     }

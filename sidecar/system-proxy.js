@@ -1,10 +1,8 @@
-import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
-import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { configDir } from './lib/config-dir.js';
+import { readByokConfigValues } from './lib/config-dir.js';
 import {
   createOutboundProxyAgent,
   parseProxyServer,
@@ -103,20 +101,13 @@ function readMacSystemProxy() {
 }
 
 function readPersistedOutboundProxy() {
-  try {
-    const file = path.join(configDir(), 'byok-config.json');
-    if (!fs.existsSync(file)) return { mode: 'system', customUrl: '' };
-    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
-    const values = parsed?.values && typeof parsed.values === 'object' ? parsed.values : {};
-    const rawMode = String(values.UPSTREAM_PROXY_MODE || '').trim().toLowerCase();
-    const mode = (rawMode === 'custom' || rawMode === 'direct' || rawMode === 'system')
-      ? rawMode
-      : 'system';
-    const customUrl = String(values.UPSTREAM_PROXY_URL || '').trim();
-    return { mode, customUrl };
-  } catch {
-    return { mode: 'system', customUrl: '' };
-  }
+  const values = readByokConfigValues();
+  const rawMode = String(values.UPSTREAM_PROXY_MODE || '').trim().toLowerCase();
+  const mode = (rawMode === 'custom' || rawMode === 'direct' || rawMode === 'system')
+    ? rawMode
+    : 'system';
+  const customUrl = String(values.UPSTREAM_PROXY_URL || '').trim();
+  return { mode, customUrl };
 }
 
 function readEnvNoProxy() {
@@ -182,10 +173,6 @@ export function getOutboundProxyConfig() {
     noProxy: sys.noProxy,
     source: 'system',
   };
-}
-
-export function getSystemProxyUrl() {
-  return getOutboundProxyConfig().proxyUrl;
 }
 
 const PROXY_CACHE_MS = Number(process.env.ANYBRIDGE_SYSTEM_PROXY_CACHE_MS || 1000);
@@ -380,14 +367,4 @@ export function httpsAgentFor(directAgent = undefined, targetHost = '') {
     SYSTEM_HTTPS_AGENT = createOutboundProxyAgent('https', proxyUrl, proxyAgentPoolOptions());
   }
   return SYSTEM_HTTPS_AGENT;
-}
-
-export function getOutboundProxyDiagnostic() {
-  const cfg = cachedOutboundProxyConfig();
-  return {
-    mode: cfg.mode,
-    proxyUrl: redactProxyUrl(cfg.proxyUrl),
-    healthy: cfg.mode === 'system' ? PROXY_HEALTHY : true,
-    source: cfg.source,
-  };
 }
