@@ -2,9 +2,16 @@ import assert from 'node:assert/strict';
 import https from 'node:https';
 import { EventEmitter } from 'node:events';
 import { Readable } from 'node:stream';
-import test from 'node:test';
+import test, { after, before } from 'node:test';
 
 import { preprocessImagesWithThirdPartyVision } from './vision-fallback.js';
+
+// 被测模块会打印带 emoji 的命中日志；测试进程结束时这类多字节输出与测试运行器的
+// 消息帧存在竞态（macOS + Node 20 实测会抛「Unable to deserialize cloned data」）。
+// 本文件只关心行为断言，直接静音 console.log。
+const originalConsoleLog = console.log;
+before(() => { console.log = () => {}; });
+after(() => { console.log = originalConsoleLog; });
 
 function installHttpsMock(handler) {
   const original = https.request;
