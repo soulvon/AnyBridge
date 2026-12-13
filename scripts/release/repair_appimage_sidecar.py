@@ -133,6 +133,33 @@ def smoke_test_sidecar(binary, wait_seconds=6):
     fatal('sidecar 启动即退出（退出码=%s），修复未通过冒烟验证' % code)
 
 
+def normalize_appdir_permissions(root):
+    """放开 AppDir 的读/执行位。
+
+    AppImage 解包后根目录常带 0700，appimagetool 的权限检查会把它判成
+    「1 ERROR(S) in the AppDir」直接中止，导致重打包失败。这里按 a+rX 语义
+    统一放开：目录与已有执行位的文件补上 a+x，其余文件补 a+r。
+    """
+    os.chmod(root, 0o755)
+    for dirpath, dirnames, filenames in os.walk(root):
+        for name in dirnames:
+            target = os.path.join(dirpath, name)
+            try:
+                os.chmod(target, (os.stat(target).st_mode & 0o777) | 0o755)
+            except OSError:
+                pass
+        for name in filenames:
+            target = os.path.join(dirpath, name)
+            try:
+                mode = os.stat(target).st_mode & 0o777
+                mode |= 0o444
+                if mode & 0o100:
+                    mode |= 0o111
+                os.chmod(target, mode)
+            except OSError:
+                pass
+
+
 def main():
     ap = argparse.ArgumentParser(description='修复 AppImage 内被 patchelf 破坏的 sidecar')
     ap.add_argument('--appimage', default='', help='待修复的 AppImage 路径（默认自动查找 bundle/appimage）')
@@ -160,6 +187,7 @@ def main():
     try:
         # 1) 解包
         root = extract_appimage(appimage, workdir)
+        normalize_appdir_permissions(root)
 
         # 2) 检查当前 sidecar 状态
         packed = os.path.join(root, SIDECAR_REL_PATH)
